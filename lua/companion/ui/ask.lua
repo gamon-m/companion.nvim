@@ -147,7 +147,7 @@ function M.open(opts)
     if completion then
       completion:close()
     end
-    widget.close()
+    widget:close()
   end
 
   local function update_title()

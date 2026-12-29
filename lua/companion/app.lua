@@ -360,7 +360,7 @@ function M.interrupt_form(form)
   if runs[sid] then
     finish_interrupted(runs[sid])
   end
-  M.with_service(function(svc)
+  local function send_interrupt(svc)
     forms.cancel(svc, sid, form.id, "Interrupted by user", function(err)
       forms.interrupt(svc, sid, function(ierr)
         if err then
@@ -371,7 +371,13 @@ function M.interrupt_form(form)
         end
       end)
     end)
-  end)
+  end
+  local cached = service.current()
+  if cached then
+    send_interrupt(cached)
+  else
+    M.with_service(send_interrupt)
+  end
 end
 
 function M.sync_pending_forms(svc, sid)

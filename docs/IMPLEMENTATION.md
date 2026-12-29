@@ -87,7 +87,7 @@ Environment at capture: Neovim 0.13.0, `opencode` CLI 2.6.7, shared background s
   - `opencode api get /api/info` starts a service when none is running, but if one is running it reuses it regardless of version. With CLI 2.6.7 and service 2.2.5 it returned 2.2.5 immediately with no warning and no restart.
   - `opencode api get /api/info --server <url>` prints `Warning: Server at <url> has version 2.2.5; this client is 2.6.7. Continuing anyway.` and proceeds.
   - Interactive commands (`run`, TUI, `mini`) resolve the server with `mismatch: "replace"`: they hand off terminals and restart the service when the version differs. `opencode api` uses `mismatch: "ignore"`.
-  - So `opencode api get /api/info` does **not** ensure a compatible service version. Decision pending below.
+  - So `opencode api get /api/info` does **not** ensure a compatible service version. See the decision after M0.
 - **Project-local assets.** `.opencode/agents/*.md` and `.opencode/skills/<id>/SKILL.md` show up in `GET /api/agent?location[directory]=<dir>` and `GET /api/skill?location[directory]=<dir>` (both `location[directory]` and `location.directory` work). The server caches agents per location directory; a file written into a directory it already looked at was not picked up until a fresh directory was used. `mode: all` agents are listed with `permissions` as a flat list and extra defaults appended (`read *.env* ask`, `browser * deny`, `skill browser deny`).
 - **Sessions.** `POST /api/session` with `{title, agent, model?, location = {directory}, metadata}` returns `{data = session}`; `agent` and `model` are optional. `GET /api/session?directory=<root>&parentID=null&order=desc` returns `{data, cursor}` including the project's sessions. Session fields: `id, projectID, agent?, model? {id, providerID, variant?}, cost, tokens, outcome?, time {created, updated, busy?, idle?, ...}, title?, metadata?, permissions?, location {directory}`.
 - **`session.switchAgent`.** `POST /api/session/{id}/agent {agent}` returns 204, updates `session.agent` immediately and persists it. It emits `session.agent.selected` with `{sessionID, agent, previous}` and immediately appends an `agent-switched` message `{id, time, type, agent, previous}`. Unknown agent ids also return 204, are stored, and emit the event; the next prompt's run then fails with `session.execution.failed` and `error = {type = "unknown", message = "Agent not found: \"...\""}`. Validate ids client-side.
@@ -143,27 +143,34 @@ Install method for personal use: link or copy from this repo into `~/.config/ope
 ## Neovim plugin layout
 
     lua/companion/
-      init.lua             setup(), defaults, keymaps, commands
+      init.lua             setup(), keymaps, commands
+      app.lua              runtime controller: service policy, event routing,
+                           runs, pin persistence, form queue, reconnect resync
       config.lua           option schema and defaults
+      errors.lua           structured error helpers
       root.lua             project root detection
       util.lua             JSON, base64, URL/file-URI and child process helpers
-      commands.lua         /new, /sessions, /model
+      pins_file.lua        PINS.md append/parse format
+      form_model.lua       pure choice-form logic (fields, options, validation)
+      commands.lua         /new, /sessions, /model pickers and session actions
       opencode/
-        service.lua        ensure service, read state, auth header, version warning
+        service.lua        ensure service, read state, auth header
         http.lua           curl-based JSON calls and SSE stream
-        events.lua         parse, dispatch, reconnect and resync
+        events.lua         parse, dispatch, reconnect with injected provider
         agents.lua         agents, skills, models lookups
-        sessions.lua       active session, create/switch, metadata, pins
+        sessions.lua       active session, create/switch, project map
+        pins.lua           pin records, metadata merge, serialized writes
         messages.lua       message history, extract Q/A
         forms.lua          form list, reply, cancel
       ui/
         float.lua          shared float helpers, main editor window tracking
+        input.lua          shared one-line floating input
         picker.lua         shared list and preview picker
-        ask.lua            ask input, ? mode, prompt sending, auto-pin
-        slash.lua          slash menu and skill token attachments
-        pinboard.lua       top-right pinboard, navigation, save, unpin
+        ask.lua            ask input view, ? mode, context capture
+        slash.lua          slash completion instance and skill tokens
+        pinboard.lua       top-right pinboard view, navigation, key delegation
         history.lua        answer history picker and read-only answer view
-        form.lua           choice form dialogs, free-type, interrupt
+        form.lua           choice form dialog view, free-type input
         spinner.lua        thinking indicator
         notify.lua         notifications
 
@@ -177,6 +184,7 @@ Install method for personal use: link or copy from this repo into `~/.config/ope
     README.md
     tests/
       unit.lua             headless pure-logic tests
+      support.lua          shared harness helpers for the integration/UI tests
       integration.lua      core plumbing against the real local service
       ui.lua               full UI flows against the real local service
       spike/               M0 spike scripts and fixtures

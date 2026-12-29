@@ -17,6 +17,8 @@ local COMMANDS = {
 
 local hl_ns = api.nvim_create_namespace("companion_slash_tokens")
 
+local M = {}
+
 local Slash = {}
 Slash.__index = Slash
 
@@ -212,6 +214,7 @@ function Slash:update()
     self:close_menu()
     return
   end
+  self:highlight()
   local line = self:get_line()
   local token, s, e = last_token(line)
   if not token or token:sub(1, 1) ~= "/" then

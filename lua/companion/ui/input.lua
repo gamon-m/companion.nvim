@@ -48,14 +48,14 @@ function M.open(opts)
 
   local h = { win = win, buf = buf, closed = false }
 
-  function h.get_text()
+  function h:get_text()
     if not api.nvim_buf_is_valid(buf) then
       return ""
     end
     return api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
   end
 
-  function h.set_text(text, cursor)
+  function h:set_text(text, cursor)
     if not api.nvim_buf_is_valid(buf) then
       return
     end
@@ -66,11 +66,11 @@ function M.open(opts)
     end
   end
 
-  function h.close()
+  function h:close()
     close_handle(h)
   end
 
-  function h.focus()
+  function h:focus()
     if not h.closed and api.nvim_win_is_valid(win) then
       api.nvim_set_current_win(win)
       if opts.insert ~= false then
@@ -93,7 +93,7 @@ function M.open(opts)
     if h.closed then
       return
     end
-    local text = h.get_text()
+    local text = h:get_text()
     if opts.on_submit then
       local keep_open = opts.on_submit(text, h)
       if keep_open == false then
@@ -129,7 +129,7 @@ function M.open(opts)
       buffer = buf,
       callback = function()
         if not h.closed then
-          opts.on_change(h.get_text())
+          opts.on_change(h:get_text())
         end
       end,
     })
@@ -138,7 +138,7 @@ function M.open(opts)
   vim.schedule(function()
     if not h.closed and api.nvim_win_is_valid(win) then
       api.nvim_set_current_win(win)
-      pcall(api.nvim_win_set_cursor, win, { 1, #h.get_text() })
+      pcall(api.nvim_win_set_cursor, win, { 1, #h:get_text() })
       if opts.insert ~= false then
         vim.cmd("startinsert!")
       end

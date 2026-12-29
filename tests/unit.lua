@@ -7,8 +7,12 @@ vim.opt.runtimepath:prepend(repo)
 
 local util = require("companion.util")
 local root = require("companion.root")
+local config = require("companion.config")
 local messages = require("companion.opencode.messages")
 local sessions = require("companion.opencode.sessions")
+local pins = require("companion.opencode.pins")
+local pins_file = require("companion.pins_file")
+local form_model = require("companion.form_model")
 local agents = require("companion.opencode.agents")
 
 local tests = {}
@@ -203,13 +207,13 @@ test("history lists every assistant text answer newest first", function()
   eq(history[2].answer, "answer 1")
 end)
 
--- ------------------------------------------------------------------ sessions
+-- ------------------------------------------------------------------ pins
 
-test("normalize_pins tolerates missing or malformed metadata", function()
-  eq(sessions.normalize_pins(nil), {})
-  eq(sessions.normalize_pins({}), {})
-  eq(sessions.normalize_pins({ companion = { pins = "nope" } }), {})
-  local pins = sessions.normalize_pins({
+test("normalize tolerates missing or malformed metadata", function()
+  eq(pins.normalize(nil), {})
+  eq(pins.normalize({}), {})
+  eq(pins.normalize({ companion = { pins = "nope" } }), {})
+  local list = pins.normalize({
     companion = {
       pins = {
         { pinID = "p1", messageID = "m1", question = "q", saved = true, addedAt = 5 },
@@ -218,23 +222,23 @@ test("normalize_pins tolerates missing or malformed metadata", function()
       },
     },
   })
-  eq(#pins, 2)
-  eq(pins[1].pinID, "p1")
-  eq(pins[1].saved, true)
-  eq(pins[2].saved, false)
-  eq(type(pins[2].addedAt), "number")
+  eq(#list, 2)
+  eq(list[1].pinID, "p1")
+  eq(list[1].saved, true)
+  eq(list[2].saved, false)
+  eq(type(list[2].addedAt), "number")
 end)
 
-test("next_pin_id increments the highest pN", function()
-  eq(sessions.next_pin_id({}), "p1")
-  eq(sessions.next_pin_id({ { pinID = "p1" }, { pinID = "p3" }, { pinID = "x" } }), "p4")
+test("next_id increments the highest pN", function()
+  eq(pins.next_id({}), "p1")
+  eq(pins.next_id({ { pinID = "p1" }, { pinID = "p3" }, { pinID = "x" } }), "p4")
 end)
 
 test("companion metadata and merge preserve unknown keys", function()
-  local pins = {
+  local list = {
     { pinID = "p1", messageID = "m1", question = "why?", saved = false, addedAt = 100, answer = "ignored" },
   }
-  local meta = sessions.companion_metadata(pins)
+  local meta = pins.companion_metadata(list)
   eq(meta.version, 1)
   eq(meta.active, true)
   eq(#meta.pins, 1)
@@ -242,21 +246,20 @@ test("companion metadata and merge preserve unknown keys", function()
   eq(meta.pins[1].answer, nil)
 
   local current = { other = { keep = true }, companion = { version = 1, pins = { { pinID = "old" } } } }
-  local merged = sessions.merge_metadata(current, pins, true)
+  local merged = pins.merge_metadata(current, list, true)
   eq(merged.other, { keep = true })
   eq(merged.companion.pins[1].pinID, "p1")
-  -- original untouched
   eq(current.companion.pins[1].pinID, "old")
 
   -- empty pins must encode as a JSON array, not an object, and companion as an object
-  local encoded = util.encode({ metadata = sessions.merge_metadata(vim.empty_dict(), {}, true) })
+  local encoded = util.encode({ metadata = pins.merge_metadata(vim.empty_dict(), {}, true) })
   ok(encoded:find('"pins":%[%]'), "empty pins encode as []: " .. encoded)
   ok(encoded:find('"companion":{'), "companion encodes as object: " .. encoded)
 end)
 
 test("state map stores and replaces session ids per root", function()
   local path = vim.fs.joinpath(vim.env.TEMP or "/tmp", "companion-unit-state-" .. tostring(os.time()) .. "-" .. tostring(math.random(100000)) .. ".json")
-  sessions._state_path_override = path
+  config.get().state_file = path
   eq(sessions.saved_id("E:/proj/a"), nil)
   sessions.save_id("E:/proj/a", "ses_a")
   sessions.save_id("E:/proj/b", "ses_b")
@@ -267,11 +270,10 @@ test("state map stores and replaces session ids per root", function()
   sessions.save_id("E:/proj/a", nil)
   eq(sessions.saved_id("E:/proj/a"), nil)
   eq(sessions.saved_id("E:/proj/b"), "ses_b")
-  -- corrupt file tolerates
   util.write_file(path, "not json")
   eq(sessions.saved_id("E:/proj/a"), nil)
   os.remove(path)
-  sessions._state_path_override = nil
+  config.get().state_file = nil
 end)
 
 -- ------------------------------------------------------------------ agents
@@ -288,36 +290,45 @@ test("model references and labels", function()
   eq(agents.model_ref_string(with_variant), "opencode-go/deepseek-v4.1-flash#low")
 end)
 
--- ------------------------------------------------------------------ pinboard
+-- ------------------------------------------------------------------ pins file
 
-test("pinboard.append_entry writes and appends PINS.md entries", function()
-  local pinboard = require("companion.ui.pinboard")
+test("pins_file appends, parses and round-trips PINS.md entries", function()
   local dir = vim.fs.joinpath(vim.env.TEMP or "/tmp", "companion-unit-pins-" .. tostring(os.time()) .. "-" .. tostring(math.random(100000)))
   vim.fn.mkdir(dir, "p")
-  local written, err, reloaded = pinboard.append_entry(dir, "first?", "answer one")
+  local written, err = pins_file.append(dir, "first?", "answer one")
   eq(written, true, err)
-  eq(reloaded, true)
-  local path = vim.fs.joinpath(dir, "PINS.md")
+  local path = pins_file.path(dir)
   eq(util.read_file(path), "# Pinned answers\n\n## first?\n\nanswer one\n\n---\n\n")
 
-  local appended = pinboard.append_entry(dir, "# hash question", "two\nlines")
+  local appended = pins_file.append(dir, "# hash question", "two\nlines")
   eq(appended, true)
   local content = util.read_file(path)
   ok(content:find("##  # hash question\n\ntwo\nlines\n\n---\n\n", 1, true) ~= nil, content)
 
+  local entries = pins_file.entries(dir)
+  eq(#entries, 2)
+  eq(entries[1].question, "first?")
+  eq(entries[1].answer, "answer one")
+  eq(entries[2].question, " # hash question")
+  eq(entries[2].answer, "two\nlines")
+  local keys = pins_file.keys(dir)
+  ok(keys[pins_file.key("first?", "answer one")], "saved key present")
+  ok(keys[pins_file.key("first?", "answer one\n")], "trailing answer whitespace ignored")
+
   -- Existing file without a trailing newline gets separated.
   util.write_file(path, "# Pinned answers\n\n## old\n\nold answer\n\n---")
-  appended = pinboard.append_entry(dir, "new?", "fresh")
+  appended = pins_file.append(dir, "new?", "fresh")
   eq(appended, true)
   content = util.read_file(path)
   ok(content:find("---\n\n## new?\n\nfresh\n\n---\n\n", 1, true) ~= nil, content)
+  eq(#pins_file.entries(dir), 2)
   vim.fn.delete(dir, "rf")
 end)
 
 -- ------------------------------------------------------------------ forms
 
-test("form field visibility, options and answer shapes", function()
-  local form = require("companion.ui.form")._test
+test("form field visibility, options and validation", function()
+  local form = form_model
   eq(form.field_visible({ hidden = true }, {}), false)
   eq(form.field_visible({ when = { { key = "a", op = "eq", value = "x" } } }, { a = "x" }), true)
   eq(form.field_visible({ when = { { key = "a", op = "eq", value = "x" } } }, { a = "y" }), false)
@@ -363,6 +374,24 @@ test("form field visibility, options and answer shapes", function()
   eq(multi[2].value, "own")
   eq(multi[3].opens_input, true)
   eq(multi[4].sentinel, "done")
+  local picked = form.collect_multiselect(multi, { a = true, own = true })
+  eq(#picked, 2)
+  eq(picked[1], "a")
+  eq(picked[2], "own")
+
+  local value, verr = form.validate_input({ type = "string" }, " hello ")
+  eq(value, "hello")
+  eq(verr, nil)
+  local empty, empty_err = form.validate_input({ type = "string" }, "  ")
+  eq(empty, nil)
+  ok(empty_err ~= nil, "empty input rejected")
+  local num, nerr = form.validate_input({ type = "integer", minimum = 1, maximum = 5 }, "3")
+  eq(num, 3)
+  eq(nerr, nil)
+  local _, bad = form.validate_input({ type = "integer" }, "2.5")
+  ok(bad ~= nil, "non-integer rejected")
+  local _, small = form.validate_input({ type = "number", minimum = 2 }, "1")
+  ok(small ~= nil, "below minimum rejected")
 end)
 
 -- ------------------------------------------------------------------ runner

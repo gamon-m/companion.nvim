@@ -2,12 +2,14 @@
 
 local api = vim.api
 
+local app = require("companion.app")
 local ask = require("companion.ui.ask")
 local config = require("companion.config")
 local events = require("companion.opencode.events")
 local float = require("companion.ui.float")
+local history = require("companion.ui.history")
 local notify = require("companion.ui.notify")
-local pinboard = require("companion.ui.pinboard")
+local pins_file = require("companion.pins_file")
 local root_mod = require("companion.root")
 local spinner = require("companion.ui.spinner")
 local util = require("companion.util")
@@ -17,6 +19,7 @@ local M = {}
 local nav_installed = false
 local nav_saved = nil
 local vimleave_installed = false
+local installed_maps = {}
 
 -- ------------------------------------------------------------ PINS.md
 
@@ -24,7 +27,7 @@ function M.open_pins()
   local main = float.get_main_win()
   local buf = main and api.nvim_win_get_buf(main) or api.nvim_get_current_buf()
   local root = root_mod.for_buf(buf)
-  local path = vim.fs.joinpath(root, "PINS.md")
+  local path = pins_file.path(root)
   if not util.file_readable(path) then
     local ok, err = pcall(util.write_file, path, "# Pinned answers\n\n")
     if not ok then
@@ -39,17 +42,6 @@ function M.open_pins()
   if not ok then
     notify.error("Could not open PINS.md: " .. tostring(err))
   end
-end
-
--- ------------------------------------------------------------ history
-
-function M.open_history()
-  local ok, history = pcall(require, "companion.ui.history")
-  if not ok then
-    notify.error("History picker is not available: " .. tostring(history))
-    return
-  end
-  history.open()
 end
 
 -- ------------------------------------------------------------ pinboard navigation
@@ -88,7 +80,7 @@ local function install_nav()
   for _, dir in ipairs({ "h", "j", "k", "l" }) do
     local lhs = "<C-" .. dir .. ">"
     vim.keymap.set("n", lhs, function()
-      pinboard.navigate(dir, fallback_for(dir))
+      require("companion.ui.pinboard").navigate(dir, fallback_for(dir))
     end, { silent = true, desc = "companion: focus pinboard/editor " .. lhs })
   end
 end
@@ -101,17 +93,19 @@ local function uninstall_nav()
   for _, dir in ipairs({ "h", "j", "k", "l" }) do
     local lhs = "<C-" .. dir .. ">"
     local saved = nav_saved and nav_saved[lhs]
-    if saved then
-      if saved.callback ~= nil then
-        vim.keymap.set("n", lhs, saved.callback, { silent = saved.silent == 1, desc = saved.desc })
-      elseif saved.rhs and saved.rhs ~= "" then
-        vim.keymap.set("n", lhs, saved.rhs, {
-          noremap = saved.noremap == 1,
-          silent = saved.silent == 1,
-          expr = saved.expr == 1,
-          desc = saved.desc,
-        })
-      end
+    if saved and saved.callback ~= nil then
+      vim.keymap.set("n", lhs, saved.callback, {
+        silent = saved.silent == 1,
+        expr = saved.expr == 1,
+        remap = saved.noremap ~= 1,
+      })
+    elseif saved and saved.rhs and saved.rhs ~= "" then
+      vim.keymap.set("n", lhs, saved.rhs, {
+        silent = saved.silent == 1,
+        expr = saved.expr == 1,
+        remap = saved.noremap ~= 1,
+        desc = saved.desc,
+      })
     else
       pcall(vim.keymap.del, "n", lhs)
     end
@@ -131,35 +125,50 @@ function M.ask_visual()
 end
 
 function M.pinboard_toggle()
-  pinboard.toggle()
+  app.toggle_pinboard()
+end
+
+function M.open_history()
+  history.open()
 end
 
 -- ------------------------------------------------------------ setup
+
+local function clear_installed_maps()
+  for _, entry in ipairs(installed_maps) do
+    pcall(vim.keymap.del, entry[1], entry[2])
+  end
+  installed_maps = {}
+end
 
 local function set_map(mode, lhs, rhs, desc)
   if type(lhs) ~= "string" or lhs == "" then
     return
   end
   vim.keymap.set(mode, lhs, rhs, { silent = true, desc = desc })
+  installed_maps[#installed_maps + 1] = { mode, lhs }
+end
+
+local function user_command(name, fn, desc)
+  pcall(api.nvim_del_user_command, name)
+  api.nvim_create_user_command(name, fn, { desc = desc })
 end
 
 function M.setup(opts)
   local cfg = config.setup(opts)
   float.track_main_win()
-  ask.setup()
+  app.setup()
 
   api.nvim_set_hl(0, "CompanionFormSelected", { link = "Visual" })
   api.nvim_set_hl(0, "CompanionToken", { link = "Special" })
 
+  clear_installed_maps()
   local keys = cfg.keys or {}
   set_map("n", keys.ask, function()
     M.ask({ visual = false })
   end, "companion: ask")
   if type(keys.ask) == "string" and keys.ask ~= "" then
-    vim.keymap.set("x", keys.ask, ":<C-u>lua require('companion').ask_visual()<CR>", {
-      silent = true,
-      desc = "companion: ask about selection",
-    })
+    set_map("x", keys.ask, ":<C-u>lua require('companion').ask_visual()<CR>", "companion: ask about selection")
   end
   set_map("n", keys.pinboard, function()
     M.pinboard_toggle()
@@ -177,18 +186,18 @@ function M.setup(opts)
     uninstall_nav()
   end
 
-  vim.api.nvim_create_user_command("CompanionAsk", function()
+  user_command("CompanionAsk", function()
     M.ask({ visual = false })
-  end, { desc = "companion: open ask box" })
-  vim.api.nvim_create_user_command("CompanionPinboard", function()
+  end, "companion: open ask box")
+  user_command("CompanionPinboard", function()
     M.pinboard_toggle()
-  end, { desc = "companion: toggle pinboard" })
-  vim.api.nvim_create_user_command("CompanionPins", function()
+  end, "companion: toggle pinboard")
+  user_command("CompanionPins", function()
     M.open_pins()
-  end, { desc = "companion: open PINS.md" })
-  vim.api.nvim_create_user_command("CompanionHistory", function()
+  end, "companion: open PINS.md")
+  user_command("CompanionHistory", function()
     M.open_history()
-  end, { desc = "companion: answer history" })
+  end, "companion: answer history")
 
   if not vimleave_installed then
     vimleave_installed = true

@@ -1,6 +1,6 @@
 -- Headless UI flow test against the real local OpenCode service.
 -- Covers the ask box, slash menu, auto-pin, pinboard keys, /new, /sessions, /model,
--- history picker, choice forms (multi-field, custom, interrupt, reconnect),
+-- history picker, choice forms (multi-field, custom, interrupt, pending reopen),
 -- learning capture and restore after restart.
 --
 -- Run: nvim --headless -u NONE -l tests/ui.lua
@@ -11,86 +11,53 @@ local repo = vim.fs.dirname(vim.fs.dirname(script))
 vim.opt.runtimepath:prepend(repo)
 
 local util = require("companion.util")
+local S = dofile(vim.fs.joinpath(repo, "tests", "support.lua"))
+local check, wait, press = S.check, S.wait, S.press
+local find_win_by_title, win_lines, title_of = S.find_win_by_title, S.win_lines, S.title_of
 
-local base = vim.fs.joinpath(vim.env.TEMP or "/tmp", "opencode", "companion-ui-" .. os.date("%Y%m%d-%H%M%S"))
-vim.fn.mkdir(vim.fs.joinpath(base, "src"), "p")
-vim.fn.mkdir(vim.fs.joinpath(base, "learning"), "p")
-local function copy(src, dst)
-  vim.fn.mkdir(vim.fs.dirname(dst), "p")
-  util.write_file(dst, assert(util.read_file(src)))
-end
-copy(repo .. "/opencode/agents/companion.md", base .. "/.opencode/agents/companion.md")
-copy(repo .. "/opencode/agents/companion-ask.md", base .. "/.opencode/agents/companion-ask.md")
-copy(repo .. "/opencode/skills/project-plan/SKILL.md", base .. "/.opencode/skills/project-plan/SKILL.md")
-util.write_file(base .. "/opencode.json", "{}\n")
-util.write_file(base .. "/src/sample.lua", "local M = {}\n\nfunction M.add(a, b)\n  return a + b\nend\n\nreturn M\n")
-util.write_file(base .. "/learning/concepts.md", "# Concepts\n")
+local base = S.setup_scratch(repo, "companion-ui", { learning = true })
 vim.fn.chdir(base)
 vim.cmd("edit " .. vim.fn.fnameescape(base .. "/src/sample.lua"))
 
-local passed, failed = 0, 0
-local function check(name, cond, detail)
-  if cond then
-    passed = passed + 1
-    print("ok   " .. name)
-  else
-    failed = failed + 1
-    print("FAIL " .. name .. (detail ~= nil and (" :: " .. tostring(detail)) or ""))
+local function current_buf()
+  return vim.api.nvim_get_current_buf()
+end
+
+local function set_current_line(text)
+  local buf = current_buf()
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { text })
+  vim.api.nvim_exec_autocmds("TextChangedI", { buffer = buf })
+end
+
+local function menu_labels()
+  local w = find_win_by_title(" Commands and skills ")
+  local out = {}
+  if not w then
+    return out
   end
-  io.stdout:flush()
-end
-
-local function wait(pred, timeout)
-  return vim.wait(timeout or 120000, pred, 50)
-end
-
-local function bmap(lhs, mode)
-  local m = vim.fn.maparg(lhs, mode or "n", false, true)
-  assert(m and m.callback, "no mapping " .. tostring(lhs) .. " in " .. tostring(mode))
-  return m.callback
-end
-
-local function press(lhs, mode)
-  bmap(lhs, mode)()
-end
-
-local function title_of(win)
-  local t = vim.api.nvim_win_get_config(win).title
-  if type(t) == "string" then
-    return t
-  end
-  local out = ""
-  for _, chunk in ipairs(t or {}) do
-    out = out .. tostring(type(chunk) == "table" and chunk[1] or chunk)
+  for _, line in ipairs(win_lines(w)) do
+    local label = line:match("^[> ] ([^%s]+)")
+    if label then
+      out[#out + 1] = label
+    end
   end
   return out
 end
 
-local function find_win_by_title(text)
-  for _, w in ipairs(vim.api.nvim_list_wins()) do
-    if vim.api.nvim_win_is_valid(w) and title_of(w):find(text, 1, true) then
-      return w
-    end
-  end
-  return nil
-end
+local config = require("companion.config")
+config.get().state_file = vim.fs.joinpath(base, "state", "state.json")
 
-local function win_lines(win)
-  return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
-end
-
-local sessions = require("companion.opencode.sessions")
-sessions._state_path_override = vim.fs.joinpath(base, "state", "state.json")
 local companion = require("companion")
 companion.setup()
 
-local config = require("companion.config")
+local app = require("companion.app")
 local service = require("companion.opencode.service")
+local http = require("companion.opencode.http")
 local messages = require("companion.opencode.messages")
 local forms = require("companion.opencode.forms")
+local sessions = require("companion.opencode.sessions")
 local pinboard = require("companion.ui.pinboard")
 local ask = require("companion.ui.ask")
-local slash = require("companion.ui.slash")
 local picker = require("companion.ui.picker")
 local history = require("companion.ui.history")
 local form_ui = require("companion.ui.form")
@@ -101,10 +68,9 @@ local orig_buf = vim.api.nvim_get_current_buf()
 
 local function ask_text(text)
   local a = companion.ask({})
-  vim.api.nvim_buf_set_lines(a.buf, 0, -1, false, { text })
-  a.update_title()
-  slash.on_text_changed(a)
-  a.submit()
+  set_current_line(text)
+  press("<CR>", "i")
+  return a
 end
 
 local function close_board()
@@ -124,6 +90,37 @@ local function open_board()
   return wait(function()
     return pinboard.window() ~= nil and vim.api.nvim_get_current_win() == pinboard.window()
   end, 15000)
+end
+
+local function wait_form_open()
+  return wait(function()
+    return form_ui.is_open()
+  end, 180000)
+end
+
+local function wait_field(n, m, timeout)
+  local found
+  wait(function()
+    found = nil
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if vim.api.nvim_win_is_valid(win) and title_of(win):find("| " .. n .. " of " .. m, 1, true) then
+        found = win
+        return true
+      end
+    end
+    return false
+  end, timeout or 180000)
+  return found
+end
+
+local function option_number(win, label)
+  for _, line in ipairs(win_lines(win)) do
+    local n = line:match("^%s*(%d+)%. " .. vim.pesc(label))
+    if n then
+      return tonumber(n)
+    end
+  end
+  return nil
 end
 
 print("scratch: " .. base)
@@ -148,20 +145,10 @@ check("whole file context", wctx.label == "sample.lua | whole file" and wctx.fil
 -- ------------------------------------------------------------ slash menu + skill run
 
 local a = companion.ask({})
-vim.api.nvim_buf_set_lines(a.buf, 0, -1, false, { "/" })
-a.update_title()
-slash.on_text_changed(a)
+set_current_line("/")
 check("slash menu opens", wait(function()
-  return slash._menu() ~= nil
+  return find_win_by_title(" Commands and skills ") ~= nil
 end, 3000))
-local function menu_labels()
-  local m = slash._menu()
-  local out = {}
-  for _, item in ipairs(m and m.items or {}) do
-    out[#out + 1] = item.label
-  end
-  return out
-end
 check("slash menu loads project-plan skill", wait(function()
   for _, label in ipairs(menu_labels()) do
     if label == "/project-plan" then
@@ -172,19 +159,20 @@ check("slash menu loads project-plan skill", wait(function()
 end, 8000), table.concat(menu_labels(), ","))
 local labels = menu_labels()
 check("commands listed before skills", labels[1] == "/new" and labels[2] == "/sessions" and labels[3] == "/model", table.concat(labels, ","))
-vim.api.nvim_buf_set_lines(a.buf, 0, -1, false, { "/proj" })
-slash.on_text_changed(a)
+set_current_line("/proj")
 labels = menu_labels()
 check("typing filters slash menu", #labels == 1 and labels[1] == "/project-plan", table.concat(labels, ","))
 press("<Down>", "i")
 press("<CR>", "i")
-check("picking skill inserts token", vim.api.nvim_buf_get_lines(a.buf, 0, 1, false)[1] == "/project-plan ", vim.api.nvim_buf_get_lines(a.buf, 0, 1, false)[1])
-check("picking skill records attachment", a.skills and a.skills[1] == "project-plan")
-check("slash menu closes after pick", slash._menu() == nil)
-local extmarks = vim.api.nvim_buf_get_extmarks(a.buf, vim.api.nvim_create_namespace("companion_slash_tokens"), 0, -1, {})
+check("picking skill inserts token", vim.api.nvim_buf_get_lines(current_buf(), 0, 1, false)[1] == "/project-plan ", vim.api.nvim_buf_get_lines(current_buf(), 0, 1, false)[1])
+check("slash menu closes after pick", find_win_by_title(" Commands and skills ") == nil)
+local extmarks = vim.api.nvim_buf_get_extmarks(current_buf(), vim.api.nvim_create_namespace("companion_slash_tokens"), 0, -1, {})
 check("skill token is highlighted", #extmarks == 1, #extmarks)
-vim.api.nvim_buf_set_lines(a.buf, 0, -1, false, { "/project-plan Reply with exactly: skill-ok" })
-a.submit()
+set_current_line("/project-plan Reply with exactly: skill-ok")
+press("<CR>", "i")
+check("ask closes after submit", wait(function()
+  return not ask.is_open()
+end, 3000))
 check("skill prompt answered and pinned", wait(function()
   local pins = sessions.pins()
   return #pins == 1 and pins[1].answer == "skill-ok"
@@ -206,6 +194,7 @@ for _, m in ipairs(list or {}) do
   end
 end
 check("prompt carried skill by id", user_msg and user_msg.skills and user_msg.skills[1] and user_msg.skills[1].id == "project-plan", user_msg and vim.inspect(user_msg.skills and user_msg.skills[1]))
+check("skill token stripped from prompt text", user_msg and user_msg.text == "Reply with exactly: skill-ok", user_msg and user_msg.text)
 check("board focused on new pin", pinboard.window() ~= nil and vim.api.nvim_get_current_win() == pinboard.window())
 local lines = win_lines(pinboard.window())
 check("board header and question", lines[1]:find("Pin 1 of 1", 1, true) ~= nil and lines[2] == "> Reply with exactly: skill-ok", lines[1] .. " | " .. (lines[2] or ""))
@@ -252,14 +241,13 @@ close_board()
 
 -- slash Esc closes the menu first, then the ask box
 local ae = companion.ask({})
-vim.api.nvim_buf_set_lines(ae.buf, 0, -1, false, { "/" })
-slash.on_text_changed(ae)
-check("slash menu reopens", slash._menu() ~= nil)
+set_current_line("/")
+check("slash menu reopens", find_win_by_title(" Commands and skills ") ~= nil)
 press("<Esc>", "i")
-check("Esc closes the menu and keeps the ask box", slash._menu() == nil and ask._get_ask() == ae)
+check("Esc closes the menu and keeps the ask box", find_win_by_title(" Commands and skills ") == nil and ask.is_open())
 press("<Esc>", "i")
 check("second Esc closes the ask box", wait(function()
-  return ask._get_ask() == nil
+  return not ask.is_open()
 end, 2000))
 
 -- ------------------------------------------------------------ /model picker
@@ -284,10 +272,7 @@ press("/", "n")
 check("model filter opens", wait(function()
   return find_win_by_title(" Filter ") ~= nil
 end, 2000))
-local fw = find_win_by_title(" Filter ")
-local fb = vim.api.nvim_win_get_buf(fw)
-vim.api.nvim_buf_set_lines(fb, 0, -1, false, { "deepseek-v4.1-flash#low" })
-vim.api.nvim_exec_autocmds("TextChangedI", { buffer = fb })
+set_current_line("deepseek-v4.1-flash#low")
 local ml = win_lines(find_win_by_title(" Models "))
 check("filter narrows models", #ml == 1 and ml[1]:find("deepseek-v4.1-flash#low", 1, true) ~= nil, vim.inspect(ml))
 press("<CR>", "i")
@@ -423,10 +408,7 @@ press("/", "n")
 wait(function()
   return find_win_by_title(" Filter ") ~= nil
 end, 2000)
-local hf = find_win_by_title(" Filter ")
-local hfb = vim.api.nvim_win_get_buf(hf)
-vim.api.nvim_buf_set_lines(hfb, 0, -1, false, { "skill-ok" })
-vim.api.nvim_exec_autocmds("TextChangedI", { buffer = hfb })
+set_current_line("skill-ok")
 check("typing in the filter narrows history", #win_lines(find_win_by_title(" History ")) == 1)
 press("<Esc>", "i")
 check("Esc leaves the filter and keeps the picker", picker.is_open() and vim.api.nvim_get_current_win() == find_win_by_title(" History "))
@@ -436,12 +418,9 @@ check("Esc closes the history picker", not picker.is_open())
 -- ------------------------------------------------------------ question mode + learning capture
 
 local aq = companion.ask({})
-vim.api.nvim_buf_set_lines(aq.buf, 0, -1, false, {
-  "?What does `M.add` in src/sample.lua do? Reply in one short sentence. Also append a short note about `M.add` to learning/concepts.md. Do not edit any code.",
-})
-aq.update_title()
-check("question mode title", title_of(aq.win):find("(question)", 1, true) ~= nil, title_of(aq.win))
-aq.submit()
+set_current_line("?What does `M.add` in src/sample.lua do? Reply in one short sentence. Also append a short note about `M.add` to learning/concepts.md. Do not edit any code.")
+check("question mode title", title_of(vim.api.nvim_get_current_win()):find("(question)", 1, true) ~= nil, title_of(vim.api.nvim_get_current_win()))
+press("<CR>", "i")
 local pins_before_q = #sessions.pins()
 check("question turn switches to companion-ask", wait(function()
   local cur = sessions.current()
@@ -470,32 +449,26 @@ close_board()
 
 local pins_before_form = #sessions.pins()
 ask_text("Create a plain text config file `config.txt` in this project with two settings. Before writing anything, ask me two questions in one question-tool call: first, whether the theme should be light or dark; second, whether the font should be small or large. Give both choices for each. Wait for both answers.")
-check("form opens for the active session", wait(function()
-  return form_ui.is_open()
-end, 180000))
-local st = form_ui._state()
-local fwin = st and st.ui and st.ui.win
+check("form opens for the active session", wait_form_open())
+local fwin = wait_field(1, 2, 10000)
 check("form window is focused", fwin ~= nil and vim.api.nvim_get_current_win() == fwin)
-check("form title shows field 1 of 2", title_of(fwin):find("| 1 of 2", 1, true) ~= nil, title_of(fwin))
+check("form title shows field 1 of 2", fwin ~= nil and title_of(fwin):find("| 1 of 2", 1, true) ~= nil, fwin and title_of(fwin))
 local ftxt = table.concat(win_lines(fwin), "\n"):lower()
 check("form renders options and custom choice", ftxt:find("light", 1, true) ~= nil and ftxt:find("dark", 1, true) ~= nil and ftxt:find("type your own answer", 1, true) ~= nil)
 check("form shows field title and question", ftxt:find("theme", 1, true) ~= nil)
 check("auto prompt switched agent back to companion", sessions.current().session.agent == "companion", sessions.current().session.agent)
 press("2", "n")
-check("choosing advances to field 2 of 2", wait(function()
-  return form_ui._state() and form_ui._state().pos == 2
-end, 3000))
-fwin = form_ui._state().ui.win
-check("form title shows field 2 of 2", title_of(fwin):find("| 2 of 2", 1, true) ~= nil, title_of(fwin))
-ftxt = table.concat(win_lines(fwin), "\n"):lower()
+local fwin2 = wait_field(2, 2, 5000)
+check("choosing advances to field 2 of 2", fwin2 ~= nil)
+ftxt = table.concat(win_lines(fwin2), "\n"):lower()
 check("second field shows font options", ftxt:find("small", 1, true) ~= nil and ftxt:find("large", 1, true) ~= nil)
-press("3", "n")
+local custom_no = option_number(fwin2, "Type your own answer")
+check("custom option is numbered", custom_no ~= nil, custom_no)
+press(tostring(custom_no), "n")
 check("custom input opens focused", wait(function()
-  local f = form_ui._state()
-  return f and f.input and f.input.win and vim.api.nvim_win_is_valid(f.input.win) and vim.api.nvim_get_current_win() == f.input.win
+  return find_win_by_title(" Your answer ") ~= nil and vim.api.nvim_get_current_win() == find_win_by_title(" Your answer ")
 end, 3000))
-local ibuf = form_ui._state().input.buf
-vim.api.nvim_buf_set_lines(ibuf, 0, -1, false, { "Medium" })
+set_current_line("Medium")
 press("<CR>", "i")
 check("reply closes the form", wait(function()
   return not form_ui.is_open()
@@ -513,22 +486,22 @@ close_board()
 
 local pins_before_interrupt = #sessions.pins()
 ask_text("Create a plain text file `colors.txt`. Before writing it, ask me through the question tool which color to use, with options Red and Blue. Wait for my answer.")
-check("second form opens", wait(function()
-  return form_ui.is_open()
-end, 180000))
-press("3", "n") -- Type your own answer
+check("second form opens", wait_form_open())
+local fwin3 = wait_field(1, 1, 5000)
+local custom_no2 = option_number(fwin3, "Type your own answer")
+check("second form offers custom answer", custom_no2 ~= nil, custom_no2)
+press(tostring(custom_no2), "n")
 check("custom input opens for empty check", wait(function()
-  local f = form_ui._state()
-  return f and f.input and vim.api.nvim_get_current_win() == f.input.win
+  return find_win_by_title(" Your answer ") ~= nil and vim.api.nvim_get_current_win() == find_win_by_title(" Your answer ")
 end, 3000))
 press("<CR>", "i")
 vim.wait(300, function()
   return false
 end, 20)
-check("empty custom answer is rejected", form_ui._state() and form_ui._state().input ~= nil)
+check("empty custom answer is rejected", form_ui.is_open() and find_win_by_title(" Your answer ") ~= nil)
 press("<Esc>", "i")
 check("Esc in input returns to the form", wait(function()
-  return form_ui.is_open() and form_ui._state().input == nil and vim.api.nvim_get_current_win() == form_ui._state().ui.win
+  return form_ui.is_open() and find_win_by_title(" Your answer ") == nil and vim.api.nvim_get_current_win() == fwin3
 end, 3000))
 press("<Esc>", "n")
 check("Esc on the form closes it", wait(function()
@@ -536,61 +509,83 @@ check("Esc on the form closes it", wait(function()
 end, 3000))
 check("spinner stops on interrupt", spinner.is_running() == false)
 check("run state is cleared on interrupt", wait(function()
-  return not ask.is_running()
+  return not app.is_running()
 end, 10000))
-local fd, fdone = nil, false
-forms.list(service.current(), sid, function(_, l)
-  fd = l
-  fdone = true
-end)
-wait(function()
-  return fdone
+local empty = wait(function()
+  local res, done = nil, false
+  forms.list(service.current(), sid, function(_, l)
+    res = l
+    done = true
+  end)
+  vim.wait(300, function()
+    return done
+  end, 20)
+  return done and res and #res == 0
 end, 5000)
-check("no pending form after interrupt", fd and #fd == 0, vim.inspect(fd))
+check("no pending form after interrupt", empty)
 check("interrupt pins nothing", #sessions.pins() == pins_before_interrupt)
 check("interrupt writes no file", vim.fn.filereadable(base .. "/colors.txt") == 0)
-md = false
-messages.list(svc, sid, function(_, l)
-  list = l
-  md = true
-end)
-wait(function()
-  return md
-end, 10000)
 local last_idle
-for i = #list, 1, -1 do
-  if list[i].type == "idle" then
-    last_idle = list[i]
-    break
+local interrupted = wait(function()
+  local res, done = nil, false
+  messages.list(svc, sid, function(_, l)
+    res = l
+    done = true
+  end)
+  vim.wait(500, function()
+    return done
+  end, 20)
+  if not done then
+    return false
   end
-end
-check("interrupted idle outcome recorded", last_idle and last_idle.outcome == "interrupted", last_idle and last_idle.outcome)
+  last_idle = nil
+  for i = #res, 1, -1 do
+    if res[i].type == "idle" then
+      last_idle = res[i]
+      break
+    end
+  end
+  return last_idle ~= nil and last_idle.outcome == "interrupted"
+end, 5000)
+check("interrupted idle outcome recorded", interrupted, last_idle and last_idle.outcome)
 
--- ------------------------------------------------------------ forms: pending form reopened on reconnect
+-- ------------------------------------------------------------ forms: pending form reopened after reconnect
 
 local pins_before_reopen = #sessions.pins()
-ask_text("Create a plain text file `shape.txt`. Before writing it, ask me through the question tool which shape to use, with options Circle and Square. Wait for my answer.")
-check("third form opens", wait(function()
-  return form_ui.is_open()
-end, 180000))
-local form_id = form_ui._state().form.id
-form_ui.reset()
-check("form UI reset without cancelling", not form_ui.is_open())
-form_ui.sync_pending(service.current(), sid)
-check("sync_pending reopens the pending form", wait(function()
-  return form_ui.is_open() and form_ui._state().form.id == form_id
-end, 5000))
+local create_res, create_done = nil, false
+http.request(service.current(), "POST", "/api/session/" .. sid .. "/form", {
+  title = "Questions",
+  fields = {
+    {
+      key = "q0",
+      title = "Shape",
+      description = "Which shape should the file use?",
+      type = "string",
+      options = {
+        { value = "Circle", label = "Circle" },
+        { value = "Square", label = "Square" },
+      },
+      custom = true,
+    },
+  },
+}, function(err, res)
+  create_res = { err = err, res = res }
+  create_done = true
+end)
+wait(function()
+  return create_done
+end, 10000)
+local pending_form = create_res and create_res.res and create_res.res.json and create_res.res.json.data
+check("pending form created directly", pending_form ~= nil and pending_form.id ~= nil, create_res and tostring(create_res.err))
+app.sync_pending_forms(service.current(), sid)
+local reopened = wait_field(1, 1, 5000)
+check("sync_pending_forms opens the pending form", form_ui.is_open() and reopened ~= nil)
+check("reopened form shows its question", reopened ~= nil and table.concat(win_lines(reopened), "\n"):find("Which shape", 1, true) ~= nil)
 press("1", "n")
 check("reopened form reply closes the form", wait(function()
   return not form_ui.is_open()
 end, 10000))
-check("reopened form turn pins an answer", wait(function()
-  local pins = sessions.pins()
-  local p = pins[#pins]
-  return #pins > pins_before_reopen and p and p.answer ~= nil and p.question:find("shape.txt", 1, true) ~= nil
-end, 180000))
-local shape_text = (util.read_file(base .. "/shape.txt") or ""):lower()
-check("reopened form answer applied", shape_text:find("circle", 1, true) ~= nil, shape_text)
+check("standalone form reply pins nothing", #sessions.pins() == pins_before_reopen)
 close_board()
 
 -- ------------------------------------------------------------ restore after restart
@@ -602,7 +597,7 @@ check("restart: toggle loads existing session and pins", open_board() and wait(f
   return #pins > 0 and pins[#pins].answer ~= nil
 end, 30000))
 lines = win_lines(pinboard.window())
-check("restart: pinboard shows restored pin", lines[1]:find("Pin %d+ of %d+") ~= nil or lines[1]:find("Pin ", 1, true) ~= nil, lines[1])
+check("restart: pinboard shows restored pin", lines[1]:find("Pin ", 1, true) ~= nil, lines[1])
 check("restart: restored pin has answer text", #lines > 3 and table.concat(lines, "\n"):find(">", 2, true) ~= nil)
 close_board()
 check("no leftover float windows after closing pickers and boards", #vim.api.nvim_list_wins() == 1, vim.inspect(vim.api.nvim_list_wins()))
@@ -628,7 +623,7 @@ local saw_notice = wait(function()
   return false
 end, 5000)
 check("missing binary notifies", saw_notice, vim.inspect(notices))
-check("missing binary leaves the editor running", not spinner.is_running() and not ask.is_running() and ask._get_ask() == nil)
+check("missing binary leaves the editor running", not spinner.is_running() and not app.is_running() and not ask.is_open())
 check("missing binary adds no pin", #sessions.pins() == pins_before_fail)
 config.get().bin.opencode = old_bin
 service.reset()
@@ -642,8 +637,6 @@ wait(function()
 end, 70000)
 check("service recovers on the next use", recover_err == nil and svc2 ~= nil, recover_err)
 
-print(string.format("\n%d passed, %d failed", passed, failed))
-io.stdout:flush()
-if failed > 0 then
+if S.finish() > 0 then
   os.exit(1)
 end

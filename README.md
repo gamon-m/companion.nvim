@@ -144,14 +144,18 @@ The integration and UI tests create scratch projects under `%TEMP%/opencode` and
 
 ```text
 lua/companion/
-  init.lua, config.lua, root.lua, util.lua, commands.lua
-  opencode/  service, http, events, agents, sessions, messages, forms
-  ui/        float, picker, ask, slash, pinboard, history, form, spinner, notify
+  init.lua, app.lua, config.lua, errors.lua, root.lua, util.lua,
+  commands.lua, pins_file.lua, form_model.lua
+  opencode/  service, http, events, agents, sessions, pins, messages, forms
+  ui/        float, input, picker, ask, slash, pinboard, history, form,
+             spinner, notify
 opencode/
   agents/companion.md, agents/companion-ask.md
   skills/project-plan/SKILL.md
 tests/
-  unit.lua, integration.lua, ui.lua, spike/
+  unit.lua, integration.lua, ui.lua, support.lua, spike/
 docs/IMPLEMENTATION.md
 PLAN.md
 ```
+
+`app.lua` is the runtime controller: it owns service notifications, event routing, active runs, pin persistence and the choice-form queue. The UI modules are views; `pinboard.lua` and `form.lua` delegate state changes back to `app.lua` instead of calling each other.

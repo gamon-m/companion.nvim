@@ -26,7 +26,7 @@ local function close_view(s)
   if s.input then
     local inp = s.input
     s.input = nil
-    inp.close()
+    inp:close()
   end
   if s.ui then
     float.close_win(s.ui.win)
@@ -86,6 +86,9 @@ open_field_input = function(field, on_text)
         return
       end
       s.input = nil
+      if s.ui and s.ui.win and api.nvim_win_is_valid(s.ui.win) then
+        float.focus(s.ui.win)
+      end
       if on_text then
         on_text(validated)
       else
@@ -95,6 +98,9 @@ open_field_input = function(field, on_text)
     on_cancel = function()
       if s.input == handle then
         s.input = nil
+      end
+      if state == s and s.ui and s.ui.win and api.nvim_win_is_valid(s.ui.win) then
+        float.focus(s.ui.win)
       end
     end,
   })

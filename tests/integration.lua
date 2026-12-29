@@ -5,7 +5,14 @@ local script = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
 local repo = vim.fs.dirname(vim.fs.dirname(script))
 vim.opt.runtimepath:prepend(repo)
 
+local S = dofile(vim.fs.joinpath(repo, "tests", "support.lua"))
+local check, await = S.check, S.await
+local function wait_until(pred, timeout)
+  return S.wait(pred, timeout or 180000)
+end
+
 local config = require("companion.config")
+local errors = require("companion.errors")
 local util = require("companion.util")
 local service = require("companion.opencode.service")
 local http = require("companion.opencode.http")
@@ -13,70 +20,15 @@ local events = require("companion.opencode.events")
 local agents = require("companion.opencode.agents")
 local messages = require("companion.opencode.messages")
 local sessions = require("companion.opencode.sessions")
+local pins = require("companion.opencode.pins")
 local forms = require("companion.opencode.forms")
-
-local passed, failed = 0, 0
-local function check(name, cond, detail)
-  if cond then
-    passed = passed + 1
-    print("ok   " .. name)
-  else
-    failed = failed + 1
-    print("FAIL " .. name .. (detail and (" :: " .. tostring(detail)) or ""))
-  end
-  io.stdout:flush()
-end
-
-local function await(fn, timeout)
-  local done, ra, rb, rc = false, nil, nil, nil
-  fn(function(a, b, c)
-    ra, rb, rc = a, b, c
-    done = true
-  end)
-  local ok = vim.wait(timeout or 120000, function()
-    return done
-  end, 50)
-  if not ok then
-    error("await timed out")
-  end
-  return ra, rb, rc
-end
-
-local function wait_until(pred, timeout)
-  return vim.wait(timeout or 180000, pred, 50)
-end
 
 config.setup({ bin = { curl = "curl.exe" } })
 
 -- ------------------------------------------------------------ scratch project
 
-local base = vim.fs.joinpath(vim.env.TEMP or "/tmp", "opencode", "companion-integration-" .. os.date("%Y%m%d-%H%M%S"))
-local scratch = base
-vim.fn.mkdir(vim.fs.joinpath(scratch, "src"), "p")
-local function copy_file(rel_src, rel_dst)
-  local src = vim.fs.joinpath(repo, rel_src)
-  local dst = vim.fs.joinpath(scratch, rel_dst)
-  vim.fn.mkdir(vim.fs.dirname(dst), "p")
-  util.write_file(dst, assert(util.read_file(src)))
-end
-copy_file("opencode/agents/companion.md", ".opencode/agents/companion.md")
-copy_file("opencode/agents/companion-ask.md", ".opencode/agents/companion-ask.md")
-copy_file("opencode/skills/project-plan/SKILL.md", ".opencode/skills/project-plan/SKILL.md")
-util.write_file(vim.fs.joinpath(scratch, "opencode.json"), "{}\n")
-util.write_file(
-  vim.fs.joinpath(scratch, "src", "sample.lua"),
-  table.concat({
-    "local M = {}",
-    "",
-    "function M.add(a, b)",
-    "  return a + b",
-    "end",
-    "",
-    "return M",
-    "",
-  }, "\n")
-)
-sessions._state_path_override = vim.fs.joinpath(scratch, "state", "companion-state.json")
+local scratch = S.setup_scratch(repo, "companion-integration")
+config.get().state_file = vim.fs.joinpath(scratch, "state", "companion-state.json")
 
 print("scratch: " .. scratch)
 
@@ -258,7 +210,7 @@ check("resync keeps unknown metadata key", resynced ~= nil and resynced.session.
 
 local current = sessions.current()
 local pin = {
-  pinID = sessions.next_pin_id(current.pins),
+  pinID = pins.next_id(current.pins),
   messageID = final2.messageID,
   question = "Reply with exactly: ok",
   saved = false,
@@ -266,7 +218,11 @@ local pin = {
 }
 table.insert(current.pins, pin)
 local save_err = await(function(cb)
-  sessions.save_pins(svc, cb)
+  pins.write(svc, active.id, function()
+    return current.pins
+  end, function(err)
+    cb(err)
+  end)
 end)
 check("save_pins succeeds", save_err == nil, save_err)
 local fresh_err, fresh = await(function(cb)
@@ -286,9 +242,9 @@ end)
 check("session reopened from state map", reopened.id == active.id)
 check("pins restored from metadata", #reopened.pins == 1 and reopened.pins[1].messageID == final2.messageID and reopened.pins[1].answer == nil)
 local pin_err, pin_text = await(function(cb)
-  sessions.pin_answer(svc, reopened.pins[1], cb)
+  pins.answer(svc, reopened.id, reopened.pins[1], cb)
 end)
-check("pin body reloaded from message", pin_text == "ok", pin_text)
+check("pin body reloaded from message", pin_err == nil and pin_text == "ok", pin_text)
 
 -- ------------------------------------------------------------ new, list, switch, resync
 
@@ -368,7 +324,7 @@ service.reset()
 local miss_err = await(function(cb)
   service.ensure(cb)
 end, 10000)
-check("missing binary returns MISSING_MSG", miss_err == service.MISSING_MSG, tostring(miss_err))
+check("missing binary returns missing_binary error", errors.is(miss_err, "missing_binary"), tostring(miss_err))
 config.get().bin.opencode = old_opencode
 service.reset()
 local again2_err, svc_again = await(function(cb)
@@ -377,8 +333,6 @@ end, 70000)
 check("service recovers after missing binary", svc_again ~= nil and svc_again.url ~= nil)
 
 events.stop()
-print(string.format("\n%d passed, %d failed", passed, failed))
-io.stdout:flush()
-if failed > 0 then
+if S.finish() > 0 then
   os.exit(1)
 end

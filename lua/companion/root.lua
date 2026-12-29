@@ -7,11 +7,6 @@ local M = {}
 
 local markers = { ".git", "opencode.json", "opencode.jsonc" }
 
-local function is_dir(path)
-  local st = util.fs_stat(path)
-  return st ~= nil and st.type == "directory"
-end
-
 function M.cwd()
   local cwd = vim.uv.cwd()
   if cwd and cwd ~= "" then
@@ -67,10 +62,6 @@ function M.for_buf(buf)
     return M.detect(M.cwd())
   end
   return M.detect(dir)
-end
-
-function M.is_dir(path)
-  return is_dir(path)
 end
 
 return M

@@ -16,7 +16,6 @@ local M = {}
 local picker = nil
 
 local focus_list
-local close_input
 local close_cleanup
 local render_list
 local update_preview
@@ -29,17 +28,6 @@ focus_list = function()
   end
 end
 
-close_input = function()
-  local p = picker
-  if not p or not p.filter_input then
-    return
-  end
-  local handle = p.filter_input
-  p.filter_input = nil
-  handle.close()
-  focus_list()
-end
-
 close_cleanup = function()
   local p = picker
   if not p then
@@ -49,7 +37,7 @@ close_cleanup = function()
   if p.filter_input then
     local handle = p.filter_input
     p.filter_input = nil
-    handle.close()
+    handle:close()
   end
   for _, key in ipairs({ "list_win", "prev_win" }) do
     local w = p[key]
@@ -285,7 +273,7 @@ local function open_filter()
         move(-1)
       end,
       ["<C-u>"] = function(h)
-        h.set_text("", 0)
+        h:set_text("", 0)
         if picker == p then
           p.filter = ""
           render_list()
