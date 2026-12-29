@@ -22,7 +22,9 @@ function M.track_main_win()
     return
   end
   M._tracked = true
+  local group = api.nvim_create_augroup("companion_float", { clear = true })
   api.nvim_create_autocmd("WinEnter", {
+    group = group,
     callback = function()
       local win = api.nvim_get_current_win()
       if is_normal_win(win) then
@@ -31,6 +33,7 @@ function M.track_main_win()
     end,
   })
   api.nvim_create_autocmd("WinClosed", {
+    group = group,
     callback = function(ev)
       local win = tonumber(ev.match)
       if M.main_win == win then

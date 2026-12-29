@@ -105,6 +105,7 @@ local function set_title(win, label, question_mode)
 end
 
 api.nvim_create_autocmd("WinClosed", {
+  group = api.nvim_create_augroup("companion_ask", { clear = true }),
   callback = function(ev)
     local a = ask
     if a and a.widget and a.widget.win == tonumber(ev.match) then

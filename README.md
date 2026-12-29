@@ -1,44 +1,78 @@
 # companion.nvim
 
-Coding companion for Neovim backed by OpenCode V2. Ask in a one-line float, read answers in a top-right pinboard, let auto mode edit and run checks, and settle open choices through a choice form.
-
-Status: M0-M6 implemented and tested against the local OpenCode service. The lazy.nvim spec is ready below but not yet added to the live Neovim dotfiles; daily use, refinement and publishing remain.
-
-- [PLAN.md](PLAN.md) holds the product plan and decisions.
-- [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) holds the technical plan and milestone status.
+Coding companion for Neovim backed by OpenCode V2. Ask in a one-line float, read answers in a top-right pinboard, let auto mode edit files and run checks, and settle open choices through a choice form.
 
 ## Requirements
 
 - Neovim 0.10 or newer (developed on 0.13).
 - `curl` on PATH (`curl.exe` on Windows).
-- OpenCode CLI with the local V2 background service (`opencode service status`). The service is the single backend; there is no fallback.
+- OpenCode CLI with the local V2 background service (`opencode service status`). The plugin uses the running service, even when its version differs from the CLI (it warns once).
 - The OpenCode agents and skill from `opencode/` installed in `~/.config/opencode`.
 
-No Neovim plugin dependencies.
+No other Neovim plugins are required.
 
 ## Install
 
-1. Copy or link the OpenCode assets into your OpenCode config:
+### 1. Neovim plugin (lazy.nvim / LazyVim)
 
-   - `opencode/agents/companion.md` to `~/.config/opencode/agents/companion.md`
-   - `opencode/agents/companion-ask.md` to `~/.config/opencode/agents/companion-ask.md`
-   - `opencode/skills/project-plan/SKILL.md` to `~/.config/opencode/skills/project-plan/SKILL.md`
-
-2. Add the plugin as a local lazy.nvim spec:
+For a published checkout, add this to `lua/plugins/companion.lua`:
 
 ```lua
-{
-  dir = "E:/Coding/companion.nvim",
-  name = "companion",
-  opts = {},
+return {
+  {
+    "yourname/companion.nvim",
+    main = "companion",
+    opts = {},
+  },
 }
 ```
 
-lazy.nvim calls `require("companion").setup(opts)` with the `opts` table.
+For a local checkout (this machine uses `E:/Coding/companion.nvim`):
+
+```lua
+return {
+  {
+    dir = "E:/Coding/companion.nvim",
+    name = "companion.nvim",
+    main = "companion",
+    lazy = false,
+    opts = {},
+  },
+}
+```
+
+`opts` is passed to `require("companion").setup(opts)`. Plain Vim packages work too: put the repo on `runtimepath` and call `require("companion").setup()` from your config.
+
+### 2. OpenCode agents and skill
+
+Install these three files into the OpenCode config directory:
+
+- `opencode/agents/companion.md` -> `~/.config/opencode/agents/companion.md`
+- `opencode/agents/companion-ask.md` -> `~/.config/opencode/agents/companion-ask.md`
+- `opencode/skills/project-plan/SKILL.md` -> `~/.config/opencode/skills/project-plan/SKILL.md`
+
+Copy them, or link them so edits in this repo are live in OpenCode:
+
+```sh
+# POSIX
+ln -s "$PWD/opencode/agents/companion.md" ~/.config/opencode/agents/companion.md
+ln -s "$PWD/opencode/agents/companion-ask.md" ~/.config/opencode/agents/companion-ask.md
+ln -s "$PWD/opencode/skills/project-plan" ~/.config/opencode/skills/project-plan
+```
+
+On Windows, use a directory junction for `skills/project-plan` and hard links for the two agent files:
+
+```powershell
+New-Item -ItemType Junction -Path "$env:USERPROFILE\.config\opencode\skills\project-plan" -Target "E:\Coding\companion.nvim\opencode\skills\project-plan"
+New-Item -ItemType HardLink -Path "$env:USERPROFILE\.config\opencode\agents\companion.md" -Target "E:\Coding\companion.nvim\opencode\agents\companion.md"
+New-Item -ItemType HardLink -Path "$env:USERPROFILE\.config\opencode\agents\companion-ask.md" -Target "E:\Coding\companion.nvim\opencode\agents\companion-ask.md"
+```
+
+The installed assets are verified with `GET /api/agent?location[directory]=<dir>` and `GET /api/skill?location[directory]=<dir>`. Project-local `.opencode/agents` and `.opencode/skills` in a project work as well.
 
 ## Setup
 
-Every option has a default:
+All options have defaults:
 
 ```lua
 require("companion").setup({
@@ -48,7 +82,7 @@ require("companion").setup({
     pins = "<leader>iP",
     history = "<leader>ih",
   },
-  -- Wrap <C-h/j/k/l> between the main editor window and the pinboard.
+  -- Wrap <C-h/j/k/l> between the main editor and the pinboard.
   pinboard_nav = true,
   agents = {
     action = "companion",
@@ -58,104 +92,81 @@ require("companion").setup({
     opencode = "opencode",
     curl = "curl.exe", -- "curl" on Unix
   },
+  -- Optional project session map path. Default: stdpath("state")/companion/state.json
+  state_file = nil,
 })
 ```
 
-Set a key to `false` or `""` to disable it. Vim commands: `:CompanionAsk`, `:CompanionPinboard`, `:CompanionPins`, `:CompanionHistory`.
+Set a key to `false` or `""` to disable it. Vim commands: `:CompanionAsk`, `:CompanionPinboard`, `:CompanionPins`, `:CompanionHistory`, `:CompanionReload`.
+
+### Live edits while developing
+
+- Saving any Lua file under `lua/companion/` reloads the plugin automatically. Open companion floats close, the event stream stops, modules reload and `setup()` runs again with the last options.
+- Run `:CompanionReload` to reload by hand.
+- OpenCode agent and skill files linked into the config update on save. Saving a file under `opencode/` also runs `opencode reload` so agent prompt edits take effect in the running service. Skills hot-reload on their own, and the plugin refreshes its cache on `skill.updated` and `agent.updated`.
 
 ## Usage
 
 ### Ask box
 
-- `<leader>ia` in normal mode asks about the whole file; in visual mode it asks about the selected line range. From a float, it takes context from the main editor window. Unnamed buffers send no file attachment.
-- Leading `?` sends the turn to `companion-ask` (question mode). Without `?`, the turn goes to `companion` (auto mode: edits land on disk, usual checks run, no per-tool prompts).
-- `/` opens the slash menu: `/new`, `/sessions`, `/model` plus the OpenCode skills for the project. Typing filters by name. Up/Down/Tab move, Enter picks, Esc closes the menu without closing the input. Picking a skill inserts a highlighted token in the input and attaches the skill by ID; the token is stripped from the sent prompt text.
-- Enter sends, Esc cancels. The spinner runs at the bottom right. On success the final prose is pinned and the pinboard takes focus. A pure action with no final prose does not pin.
+- `<leader>ia` opens a one-line float near the top. In normal mode it attaches the whole file; in visual mode it attaches the selected line range. Unnamed buffers send no file attachment. Invoked from a float, it takes context from the main editor window.
+- Leading `?` turns the input into question mode: the title shows `(question)` and the prompt goes to `companion-ask` (read-only explanations; markdown and `learning/` notes allowed; shell and subagents denied). Without `?` the prompt goes to `companion` auto mode: edits land on disk, usual tests/builds/lint run without per-tool prompts.
+- `/` lists `/new`, `/sessions`, `/model` and the OpenCode skills for the project. Typing filters by name. Up/Down/Tab move, Enter picks, Esc closes the menu without closing the input. Picking a skill inserts a highlighted token and attaches the skill by ID; the token is removed from the sent prompt text.
+- Enter sends, Esc cancels. A spinner runs bottom right. On success the final answer auto-pins to the pinboard and the board takes focus. A pure action with no final prose pins nothing.
 
 ### Pinboard
 
-- Top-right float, width about 40 percent capped at 56 columns, height up to 24 rows.
-- Keys: `[` `]` previous/next pin, `s` save the current pin to `PINS.md`, `x` unpin, `q` or `Esc` close and keep pins, `j`/`k` scroll. Long answers wrap and scroll.
-- Navigation when `pinboard_nav` is on: `<C-k>` or `<C-l>` from the main editor focuses or reopens the board when pins exist, otherwise runs the original mapping. On the board, `<C-h>` or `<C-j>` returns to the editor and keeps the board open; `<C-k>` or `<C-l>` does nothing.
-- Pins live in `metadata.companion` on the OpenCode session; bodies reload from messages by message ID. Pins whose message is gone are skipped. Unknown metadata keys are preserved because metadata is read, merged and patched whole.
-- `s` appends to `PINS.md` (header `# Pinned answers`, then `## question`, answer, `---`). If `PINS.md` is open with unsaved edits it is not reloaded; a warning is shown. `<leader>iP` opens `PINS.md` (creating it with the header if missing).
+- Top-right float, about 40 percent wide (capped at 56 columns), up to 24 rows tall.
+- `[` `]` previous/next pin, `s` save the current pin to `PINS.md`, `x` unpin, `q` or `Esc` close (pins stay on the board for next time), `j`/`k` scroll.
+- `<C-l>` or `<C-k>` from the main editor focuses or reopens the board when pins exist. On the board, `<C-h>` or `<C-j>` returns to the editor and keeps the board open. Set `pinboard_nav = false` to restore your normal window mappings.
+- Pins are stored in OpenCode session metadata (`metadata.companion`) and bodies reload from messages. Unknown metadata keys are preserved. Pins whose message is gone are skipped.
+- `s` appends to `PINS.md` (`# Pinned answers`, then `## question`, answer, `---`). If `PINS.md` is open with unsaved edits it is not reloaded; a warning appears. `<leader>iP` opens `PINS.md` (creating it with the header if missing).
 
 ### History
 
-- `<leader>ih` opens the history picker: every assistant text answer in the active session, newest first, with markers `*` pinned and `+` saved only, plus an answer preview.
-- Normal mode: `j`/`k` or arrows move, `Enter` opens the answer in the main window as a read-only view with `q` to return, `p` pins it to the board, `s` saves it to `PINS.md`, `/` or `i` opens the filter input, `q` or `Esc` closes.
-- In the filter input: typing filters, arrows or `<C-j>`/`<C-k>` move, `Enter` opens the selection, `Esc` returns to the list.
+- `<leader>ih` lists every assistant text answer in the active session, newest first, with a preview.
+- Markers: `*` pinned, `+` saved only (still in `PINS.md` after unpinning).
+- Normal mode: `j`/`k` or arrows move, `Enter` opens the answer read-only in the main window (`q` returns), `p` pins it to the board, `s` saves it to `PINS.md`, `/` or `i` opens the filter, `q` or `Esc` closes.
+- Filter input: typing filters, arrows or `<C-j>`/`<C-k>` move, `Enter` opens, `Esc` returns to the list.
 
 ### Choice forms
 
-- When the agent uses the question tool, a centered dialog opens. Multi-question forms show one dialog per field, titled with the form title and `field n of m`.
-- `j`/`k` move, `Enter` or number keys pick. An option with "Type your own answer" opens a one-line input; `Enter` sends, `Esc` returns to the form, empty text is rejected.
-- `Esc` on the form cancels it (`?message=Interrupted by user`), interrupts the run, stops the spinner and pins nothing.
+- When the agent needs a decision through the question tool, a centered form opens. Multi-question forms use one dialog per field, titled `1 of 2`, `2 of 2`, and so on.
+- `j`/`k` move, `Enter` or number keys pick. "Type your own answer" opens a one-line input; `Enter` sends, `Esc` goes back, empty text is rejected.
+- `Esc` on the form interrupts: the form is cancelled, the run stops, the spinner stops and nothing is pinned.
 - Pending forms reopen after an event-stream reconnect.
 
 ### Slash commands
 
-- `/new` creates a fresh session for the project, clears the board and closes it. A run still active in the old session stays with that session.
+- `/new` starts a fresh session for the project, clears pins and closes the board. A run still active in the old session stays with that session.
 - `/sessions` lists project sessions with title, model and updated time; `Enter` switches and reloads pins.
 - `/model` lists chat models and variants; `Enter` switches the active session's model.
 
-### Project files
+### Files and learning
 
-- `PLAN.md` is created and grown through the shipped `project-plan` skill (overview, checklist, decisions, running log).
-- `PINS.md` holds saved answers.
-- When a project has a `learning/` directory, the agents append notes to `learning/concepts.md`, `learning/mistakes.md` and `learning/questions.md`. Question mode may write markdown and `learning/` notes; code stays untouched.
-- There is no scratchpad, no `NOTES.md`, and no plugin-level undo. Git is the way back.
+- `PLAN.md` is created and maintained through the shipped `project-plan` skill (overview, checklist, decisions, running log). `learning-plan` stays separate and keeps writing `PROJECT.md`.
+- `PINS.md` holds answers saved from the pinboard and history.
+- When a project has a `learning/` directory, the agents append notes to `learning/concepts.md`, `learning/mistakes.md` and `learning/questions.md`. Question mode may write markdown and learning notes; code stays unchanged.
+- No scratchpad, no `NOTES.md`, no plugin undo. Use git to roll back edits.
 
-## How it works
+## Troubleshooting
 
-- Bootstrap runs `opencode api get /api/info` (starts a service if none is running), resolves the state dir with `opencode debug paths state`, reads `service.json`, and verifies `GET /api/info` with Basic auth. Auth headers go to curl on stdin via `curl -K -`, so the password is not in argv.
-- A running service is reused even when its version differs from the CLI version; the plugin notifies once and keeps using it.
-- HTTP uses `curl` through `vim.system`. Events use one long-lived `curl -sN` against `GET /api/event`. The stream reconnects with backoff and resyncs the session, metadata, pins, messages and pending forms through REST. Turn completion comes from `session.execution.succeeded`, `session.execution.failed` or `session.execution.interrupted`; final text is read from the REST messages.
-- The active session per project root is stored in `stdpath("state")/companion/state.json`. A deleted session is recreated on the next use.
-- `companion-ask` allows markdown (`learning/**`, `**/*.md`, `*.md`) and denies code edits, `shell`, `subagent` and the browser. `companion` uses auto mode.
+- **Missing `opencode` binary**: the plugin notifies once and leaves the editor untouched. Key actions report the reason.
+- **Service down or fails**: the next action retries bootstrap. The event stream reconnects with backoff and resyncs session, metadata, messages, pins and pending forms.
+- **Version mismatch**: `opencode api get /api/info` reuses a running service even when it differs from the CLI. The plugin warns once and keeps using it; it never restarts your shared service.
+- **Sessions**: companion sessions are ordinary OpenCode sessions in the project directory, visible and resumable in the TUI. The active session per project root is stored in `stdpath("state")/companion/state.json`. A session deleted in the TUI is recreated on the next ask.
+- **Windows `curl`**: configure `bin.curl = "curl.exe"` (the default on Windows) because PowerShell aliases `curl` to `Invoke-WebRequest`.
 
-## Notes and limits
-
-- Verified against a running service 2.2.5 with CLI 2.6.7. OpenCode scans skills lazily per location, so the plugin polls until the skill list settles.
-- `metadata` PATCH replaces the whole object. Pin writes are serialized, and a stale GET cannot overwrite pins while a write is in flight.
-- `session.switchAgent` accepts unknown agent ids; the plugin only uses the configured ids.
-- `curl` is required; on Windows invoke `curl.exe` (configured by default).
-- Only the save action writes `PINS.md` from the pinboard.
-
-## Tests
+## Tests and docs
 
 ```sh
-# Pure logic, no service calls
-nvim --headless -u NONE -l tests/unit.lua
-
-# Core client and session plumbing against the real local service (real model calls)
-nvim --headless -u NONE -l tests/integration.lua
-
-# Full UI flows against the real local service (real model calls, a few minutes)
-nvim --headless -u NONE -l tests/ui.lua
-
-# M0 spike scripts and sanitized fixtures
-nvim --headless -u NONE -l tests/spike/run.lua
+nvim --headless -u NONE -l tests/unit.lua         # pure logic
+nvim --headless -u NONE -l tests/integration.lua  # core plumbing, real service
+nvim --headless -u NONE -l tests/ui.lua           # full UI flows, real service
+nvim --headless -u NONE -l tests/spike/run.lua    # M0 spike harness
 ```
 
-The integration and UI tests create scratch projects under `%TEMP%/opencode` and use their own session state file. See [tests/spike/README.md](tests/spike/README.md) for the M0 harness and `tests/spike/fixtures/` for captured payloads.
+Tests create scratch projects under `%TEMP%/opencode` and make real model calls for the integration and UI runs.
 
-## Layout
-
-```text
-lua/companion/
-  init.lua, app.lua, config.lua, errors.lua, root.lua, util.lua,
-  commands.lua, pins_file.lua, form_model.lua
-  opencode/  service, http, events, agents, sessions, pins, messages, forms
-  ui/        float, input, picker, ask, slash, pinboard, history, form,
-             spinner, notify
-opencode/
-  agents/companion.md, agents/companion-ask.md
-  skills/project-plan/SKILL.md
-tests/
-  unit.lua, integration.lua, ui.lua, support.lua, spike/
-docs/IMPLEMENTATION.md
-PLAN.md
-```
-
-`app.lua` is the runtime controller: it owns service notifications, event routing, active runs, pin persistence and the choice-form queue. The UI modules are views; `pinboard.lua` and `form.lua` delegate state changes back to `app.lua` instead of calling each other.
+- [PLAN.md](PLAN.md) holds the product decisions.
+- [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) holds the technical design, verified API facts and milestone notes.

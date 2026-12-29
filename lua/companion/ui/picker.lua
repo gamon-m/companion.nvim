@@ -68,6 +68,7 @@ function M.is_open()
 end
 
 api.nvim_create_autocmd("WinClosed", {
+  group = api.nvim_create_augroup("companion_picker", { clear = true }),
   callback = function(ev)
     local w = tonumber(ev.match)
     local cur = picker

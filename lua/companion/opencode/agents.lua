@@ -54,11 +54,15 @@ function M.invalidate(root)
 end
 
 function M.skills(service, root, cb)
-  -- OpenCode scans skills lazily per location: the first lookups for a brand-new
-  -- project return partial lists (0, then a few, then everything). Keep polling
-  -- until two responses agree, then remember that this location has settled.
+  -- OpenCode scans skills lazily per location: for a brand-new project the list
+  -- grows from empty to a couple of built-ins to the full set over a few hundred
+  -- milliseconds. Poll until the list is non-empty, unchanged for two checks and
+  -- at least a second has passed, then remember that this location has settled.
+  local uv = vim.uv or vim.loop
+  local started = uv.hrtime()
   local attempts = 0
   local previous = nil
+  local stable = 0
   local function fetch()
     attempts = attempts + 1
     http.request(service, "GET", "/api/skill?" .. location_query(root), nil, function(err, res)
@@ -72,15 +76,19 @@ function M.skills(service, root, cb)
         return
       end
       local signature = skills_signature(data)
-      -- Only trust a stable, non-empty list: a fresh location can return an
-      -- empty or partial list for a few hundred milliseconds before settling.
-      if not (signature == previous and #data > 0) and attempts < 8 then
+      if #data > 0 and signature == previous then
+        stable = stable + 1
+      else
+        stable = 0
         previous = signature
-        vim.defer_fn(fetch, 250)
+      end
+      local elapsed_ms = (uv.hrtime() - started) / 1e6
+      if (#data > 0 and stable >= 2 and elapsed_ms >= 1000) or attempts >= 12 then
+        skills_settled[root] = true
+        cb(nil, data)
         return
       end
-      skills_settled[root] = true
-      cb(nil, data)
+      vim.defer_fn(fetch, 250)
     end)
   end
   fetch()

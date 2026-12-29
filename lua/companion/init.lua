@@ -16,10 +16,16 @@ local util = require("companion.util")
 
 local M = {}
 
+local script = debug.getinfo(1, "S").source:sub(2)
+local plugin_root = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fn.fnamemodify(script, ":p"))))
+
 local nav_installed = false
 local nav_saved = nil
-local vimleave_installed = false
 local installed_maps = {}
+local reload_scheduled = false
+local opencode_reload_scheduled = false
+local opencode_reloading = false
+local opencode_reload_pending = false
 
 -- ------------------------------------------------------------ PINS.md
 
@@ -154,7 +160,101 @@ local function user_command(name, fn, desc)
   api.nvim_create_user_command(name, fn, { desc = desc })
 end
 
+-- Tear down mappings and commands owned by this module set (used on reload).
+function M._teardown()
+  clear_installed_maps()
+  uninstall_nav()
+  for _, name in ipairs({ "CompanionAsk", "CompanionPinboard", "CompanionPins", "CompanionHistory", "CompanionReload" }) do
+    pcall(api.nvim_del_user_command, name)
+  end
+end
+
+function M.reload()
+  pcall(function()
+    require("companion.ui.ask").cancel()
+  end)
+  pcall(function()
+    require("companion.ui.form").close()
+  end)
+  pcall(function()
+    require("companion.ui.picker").close()
+  end)
+  pcall(function()
+    require("companion.ui.pinboard").close()
+  end)
+  pcall(function()
+    require("companion.ui.spinner").stop()
+  end)
+  pcall(function()
+    require("companion.opencode.events").stop()
+  end)
+  M._teardown()
+  local opts = _G.__companion_setup_opts or {}
+  for name in pairs(package.loaded) do
+    if name == "companion" or name:match("^companion%.") then
+      package.loaded[name] = nil
+    end
+  end
+  local ok, fresh = pcall(require, "companion")
+  if not ok then
+    notify.error("Reload failed: " .. tostring(fresh))
+    return
+  end
+  local ok2, err = pcall(fresh.setup, opts)
+  if not ok2 then
+    notify.error("Reload failed: " .. tostring(err))
+    return
+  end
+  vim.notify("companion.nvim: reloaded", vim.log.levels.INFO)
+end
+
+-- Coalesce reloads when several files are written in one save operation.
+function M.schedule_reload()
+  if reload_scheduled then
+    return
+  end
+  reload_scheduled = true
+  vim.defer_fn(function()
+    reload_scheduled = false
+    M.reload()
+  end, 60)
+end
+
+local function run_opencode_reload()
+  if opencode_reloading then
+    opencode_reload_pending = true
+    return
+  end
+  opencode_reloading = true
+  local bin = config.get().bin.opencode
+  util.run({ bin, "reload" }, { timeout = 15000 }, function(res)
+    opencode_reloading = false
+    if not res.timed_out and not res.spawn_error and res.code == 0 then
+      notify.info("OpenCode configuration reloaded")
+    elseif not res.spawn_error then
+      notify.warn("OpenCode reload failed: " .. tostring(vim.trim((res.stderr or "") .. " " .. (res.stdout or ""))))
+    end
+    if opencode_reload_pending then
+      opencode_reload_pending = false
+      run_opencode_reload()
+    end
+  end)
+end
+
+-- OpenCode hot-reloads skills but needs a config reload for agent file edits.
+function M.schedule_opencode_reload()
+  if opencode_reload_scheduled then
+    return
+  end
+  opencode_reload_scheduled = true
+  vim.defer_fn(function()
+    opencode_reload_scheduled = false
+    run_opencode_reload()
+  end, 80)
+end
+
 function M.setup(opts)
+  _G.__companion_setup_opts = opts and vim.deepcopy(opts) or {}
   local cfg = config.setup(opts)
   float.track_main_win()
   app.setup()
@@ -198,16 +298,32 @@ function M.setup(opts)
   user_command("CompanionHistory", function()
     M.open_history()
   end, "companion: answer history")
+  user_command("CompanionReload", function()
+    M.reload()
+  end, "companion: reload plugin modules")
 
-  if not vimleave_installed then
-    vimleave_installed = true
-    api.nvim_create_autocmd("VimLeavePre", {
-      callback = function()
-        spinner.stop()
-        events.stop()
-      end,
-    })
-  end
+  local lifecycle = api.nvim_create_augroup("companion_lifecycle", { clear = true })
+  api.nvim_create_autocmd("VimLeavePre", {
+    group = lifecycle,
+    callback = function()
+      spinner.stop()
+      events.stop()
+    end,
+  })
+  local lua_prefix = vim.fs.normalize(plugin_root .. "/lua/companion/"):lower()
+  local asset_prefix = vim.fs.normalize(plugin_root .. "/opencode/"):lower()
+  api.nvim_create_autocmd("BufWritePost", {
+    group = lifecycle,
+    pattern = "*",
+    callback = function(ev)
+      local path = vim.fs.normalize(vim.fn.fnamemodify(ev.file, ":p")):lower()
+      if path:sub(1, #lua_prefix) == lua_prefix then
+        M.schedule_reload()
+      elseif path:sub(1, #asset_prefix) == asset_prefix then
+        M.schedule_opencode_reload()
+      end
+    end,
+  })
 
   return M
 end

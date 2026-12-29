@@ -74,6 +74,7 @@ function M.focus()
 end
 
 api.nvim_create_autocmd("WinClosed", {
+  group = api.nvim_create_augroup("companion_pinboard", { clear = true }),
   callback = function(ev)
     if board and board.win == tonumber(ev.match) then
       board = nil

@@ -292,7 +292,7 @@ Settled after the spike: fetch messages on completion and extract the final text
 
 ## Milestones
 
-Status (2026-12-29): M0-M5 done. M6 tests, README, setup docs and default keymaps are done. The local lazy.nvim spec is ready in the README but not added to the live Neovim dotfiles yet (the plan puts that after the first commit); daily use, refinement and publishing remain.
+Status (2026-12-29): M0-M6 implementation, tests, README, setup docs, default keymaps, live reload and the local lazy.nvim spec in the Neovim dotfiles are done. OpenCode assets are linked into `~/.config/opencode` (hard links for agents, directory junction for the skill) so repo edits are live. Daily use, refinement and publishing remain.
 
 ### M0: OpenCode V2 spike (done)
 
@@ -333,10 +333,11 @@ Scripts and notes under `tests/spike/`, no plugin UI yet.
 - Form dialog with one dialog per field, free-type, interrupt flow.
 - Learning capture lives in both agent prompts; verified the question profile appends `learning/` notes without touching code.
 
-### M6: Finish and wire in (tests + docs done; live wiring pending)
+### M6: Finish and wire in (done except daily use and publishing)
 
 - Tests, README, setup docs, default keymaps.
-- Add the repo to the dotfiles as a local lazy.nvim spec (snippet in README), use it daily, refine, then publish.
+- Local lazy.nvim spec added to `E:\Coding\dotfiles\nvim\lua\plugins\companion.lua`; Lua edits under `lua/companion/` auto-reload (and `:CompanionReload` reloads manually); OpenCode assets are hard links/junction into the dotfiles OpenCode config.
+- Remaining: use it daily, refine, then publish.
 
 ## Testing
 
