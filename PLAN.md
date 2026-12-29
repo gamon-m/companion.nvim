@@ -2,7 +2,7 @@
 
 Date: 2026-12-28
 Status: Plan agreed. Implemented per [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) through M6 (tests and docs); live dotfiles wiring, daily use and publishing pending.
-Working name: `companion.nvim`. Final repo and plugin name still open.
+Name: `companion.nvim` (https://github.com/gamon-m/companion.nvim).
 
 ## Goal
 
@@ -59,8 +59,7 @@ The prefix is `i` because `a`, `m`, `p`, `t` and the LazyVim letters are already
 
 ## Open questions
 
-- Final repo and plugin name.
-- V2 details confirmed during the implementation spike: message shapes, event payloads, form payloads from the built-in question tool, `session.switchAgent` behavior, skill attachments, file URI line ranges, metadata merge behavior, and permission enforcement.
+None. The name and repo are settled; V2 details confirmed during the spike are recorded in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 ## Risks and dependencies
 

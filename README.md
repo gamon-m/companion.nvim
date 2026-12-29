@@ -15,12 +15,12 @@ No other Neovim plugins are required.
 
 ### 1. Neovim plugin (lazy.nvim / LazyVim)
 
-For a published checkout, add this to `lua/plugins/companion.lua`:
+Add this to `lua/plugins/companion.lua`:
 
 ```lua
 return {
   {
-    "yourname/companion.nvim",
+    "gamon-m/companion.nvim",
     main = "companion",
     opts = {},
   },
@@ -159,6 +159,8 @@ Set a key to `false` or `""` to disable it. Vim commands: `:CompanionAsk`, `:Com
 
 ## Tests and docs
 
+In Neovim, `:help companion` opens the plugin help (`doc/companion.txt`).
+
 ```sh
 nvim --headless -u NONE -l tests/unit.lua         # pure logic
 nvim --headless -u NONE -l tests/integration.lua  # core plumbing, real service
@@ -170,3 +172,4 @@ Tests create scratch projects under `%TEMP%/opencode` and make real model calls 
 
 - [PLAN.md](PLAN.md) holds the product decisions.
 - [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) holds the technical design, verified API facts and milestone notes.
+- [LICENSE](LICENSE): MIT.

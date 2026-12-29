@@ -1,0 +1,268 @@
+*companion.txt*        Neovim coding companion backed by OpenCode V2
+
+==============================================================================
+CONTENTS                                                *companion-contents*
+
+    1. Introduction ............................... |companion-intro|
+    2. Requirements ............................... |companion-requirements|
+    3. Install .................................... |companion-install|
+    4. Setup ...................................... |companion-setup|
+    5. Ask box .................................... |companion-ask|
+    6. Pinboard ................................... |companion-pinboard|
+    7. History .................................... |companion-history|
+    8. Choice forms ............................... |companion-forms|
+    9. Slash commands ............................. |companion-commands|
+   10. Files and learning ......................... |companion-files|
+   11. Reload and development ..................... |companion-reload|
+   12. Troubleshooting ............................ |companion-troubleshooting|
+
+==============================================================================
+1. INTRODUCTION                                          *companion-intro*
+
+companion.nvim is a coding companion for Neovim backed by the OpenCode V2
+local service. Ask a question in a one-line float, read the answer in a
+top-right pinboard, let auto mode edit files and run checks, and settle open
+choices through a choice form.
+
+There is no chat transcript. Answers pin to the board for the session. Saved
+pins and plans live in project markdown files.
+
+Product decisions live in PLAN.md and technical details in
+docs/IMPLEMENTATION.md.
+
+==============================================================================
+2. REQUIREMENTS                                    *companion-requirements*
+
+- Neovim 0.10 or newer (developed on 0.13).
+- `curl` on PATH (`curl.exe` on Windows).
+- OpenCode CLI with the local V2 background service. Check it with
+  `opencode service status`.
+- The OpenCode agents and skill from `opencode/` installed in
+  `~/.config/opencode` (see |companion-install|).
+
+No other Neovim plugins are required.
+
+==============================================================================
+3. INSTALL                                            *companion-install*
+
+Neovim plugin with lazy.nvim / LazyVim: >
+
+    return {
+      {
+        "gamon-m/companion.nvim",
+        main = "companion",
+        opts = {},
+      },
+    }
+<
+For a local checkout use `dir = "<path>"`, `name = "companion.nvim"`,
+`main = "companion"`, `opts = {}`. Plain Vim packages work too: add the repo
+to 'runtimepath' and call `require("companion").setup()`.
+
+OpenCode agents and skill. Copy or link these files into the OpenCode config
+directory:
+
+    opencode/agents/companion.md
+    opencode/agents/companion-ask.md
+    opencode/skills/project-plan/SKILL.md
+
+If they are linked into `~/.config/opencode`, edits in this repo update
+OpenCode directly. Project-local `.opencode/agents` and `.opencode/skills`
+directories work as well.
+
+==============================================================================
+4. SETUP                                                *companion-setup*
+
+All options have defaults: >
+
+    require("companion").setup({
+      keys = {
+        ask = "<leader>ia",
+        pinboard = "<leader>ip",
+        pins = "<leader>iP",
+        history = "<leader>ih",
+      },
+      pinboard_nav = true,
+      agents = {
+        action = "companion",
+        question = "companion-ask",
+      },
+      bin = {
+        opencode = "opencode",
+        curl = "curl.exe", -- "curl" on Unix
+      },
+      state_file = nil,
+    })
+<
+Set a key to `false` or `""` to disable it.
+`pinboard_nav` wraps <C-h/j/k/l> between the editor and the pinboard.
+`state_file` overrides the project session map path, which defaults to
+`stdpath("state")/companion/state.json`.
+
+Commands: >
+    :CompanionAsk           open the ask box
+    :CompanionPinboard      toggle or focus the pinboard
+    :CompanionPins          open PINS.md
+    :CompanionHistory       open the answer history
+    :CompanionReload        reload companion modules
+<
+
+==============================================================================
+5. ASK BOX                                                *companion-ask*
+
+Open with <leader>ia (|companion-setup|). In normal mode the context is the
+whole current file. In visual mode it is the selected line range. Unnamed
+buffers send no file attachment. When invoked from a float, the context comes
+from the main editor window.
+
+Input:
+- Leading `?` switches to question mode. The title shows `(question)` and the
+  turn goes to `companion-ask`: explanations and markdown or learning notes are
+  allowed, code edits, shell and subagents are denied.
+- Without `?` the turn goes to `companion` auto mode: edits land on disk,
+  usual checks run on their own, and there are no per-tool prompts.
+- `/` opens the slash menu (|companion-commands|). Typing filters by name.
+  Up/Down/Tab move, Enter picks, Esc closes the menu without closing the ask
+  box.
+- Enter sends, Esc cancels.
+
+The spinner runs bottom right. On success the final prose auto-pins to the
+pinboard and the board takes focus. A pure action with no final prose pins
+nothing.
+
+==============================================================================
+6. PINBOARD                                            *companion-pinboard*
+
+Top-right float, about 40 percent wide (capped at 56 columns) and up to 24
+rows tall.
+
+Keys: >
+    [ ]         previous / next pin
+    s           save current pin to PINS.md
+    x           unpin
+    q Esc       close the board (pins stay)
+    j k         scroll
+<
+Navigation with `pinboard_nav = true`:
+- <C-k> or <C-l> from the main editor focuses or reopens the board when pins
+  exist, otherwise runs the original mapping.
+- On the board, <C-h> or <C-j> returns to the editor and keeps the board open.
+- On the board, <C-k> or <C-l> does nothing.
+
+Pins are stored in `metadata.companion` on the OpenCode session and bodies
+reload from messages. Pins whose message is gone are skipped. `s` appends to
+`PINS.md`:
+    # Pinned answers
+    ## question
+    answer
+    ---
+If `PINS.md` is open with unsaved edits it is not reloaded; a warning appears.
+<leader>iP opens `PINS.md` and creates it with the header if missing.
+
+==============================================================================
+7. HISTORY                                            *companion-history*
+
+<leader>ih lists every assistant text answer in the active session, newest
+first, with an answer preview. Markers: `*` pinned, `+` saved only (still in
+`PINS.md` after unpinning).
+
+Normal mode: >
+    j k arrows     move
+    Enter          open the answer read-only in the main window (q returns)
+    p              pin it to the board
+    s              save it to PINS.md
+    / or i         open the filter input
+    q Esc          close the picker
+<
+Filter input: typing filters, arrows or <C-j>/<C-k> move, Enter opens the
+selection, Esc returns to the list.
+
+==============================================================================
+8. CHOICE FORMS                                          *companion-forms*
+
+When the agent asks through the question tool, a centered form opens.
+Multi-question forms use one dialog per field, titled `1 of 2`, `2 of 2`,
+and so on.
+
+Keys: >
+    j k         move
+    Enter       choose the selected option
+    1-9         choose an option by number
+    Esc         interrupt the form and the run
+<
+"Type your own answer" opens a one-line input: Enter sends, Esc returns to
+the form, empty text is rejected.
+
+Esc on the form cancels it with `Interrupted by user`, stops the run and the
+spinner, and pins nothing. Pending forms reopen after an event-stream
+reconnect.
+
+==============================================================================
+9. SLASH COMMANDS                                    *companion-commands*
+
+In the ask box, `/` lists OpenCode skills plus these commands:
+- `/new` starts a fresh session for the project, clears pins and closes the
+  board. A run still active in the old session stays with that session.
+- `/sessions` lists project sessions with title, model and updated time.
+  Enter switches and reloads pins.
+- `/model` lists chat models and variants. Enter switches the active session's
+  model.
+- `/skill-id` attaches that skill by ID. The token is removed from the sent
+  prompt text.
+
+==============================================================================
+10. FILES AND LEARNING                                *companion-files*
+
+- `PLAN.md` is maintained through the `project-plan` skill (overview,
+  checklist, decisions, running log).
+- `PINS.md` holds answers saved from the pinboard and history.
+- When a project has a `learning/` directory, the agents append notes to
+  `learning/concepts.md`, `learning/mistakes.md` and
+  `learning/questions.md`. Question mode may write markdown and learning
+  notes; code stays unchanged.
+- There is no scratchpad, no `NOTES.md`, and no plugin undo. Use git to roll
+  back edits.
+
+==============================================================================
+11. RELOAD AND DEVELOPMENT                            *companion-reload*
+
+- Saving any Lua file under `lua/companion/` reloads the plugin
+  automatically. Open companion floats close and the event stream restarts on
+  the next action.
+- `:CompanionReload` reloads by hand.
+- Saving a file under `opencode/` linked into the OpenCode config updates the
+  asset and runs `opencode reload`, so agent prompt edits take effect in the
+  running service. Skills hot-reload on their own.
+
+Tests run with headless Neovim:
+    nvim --headless -u NONE -l tests/unit.lua
+    nvim --headless -u NONE -l tests/integration.lua
+    nvim --headless -u NONE -l tests/ui.lua
+
+==============================================================================
+12. TROUBLESHOOTING                            *companion-troubleshooting*
+
+Missing `opencode` binary ~
+The plugin notifies once and leaves the editor untouched. Actions report the
+reason. Install OpenCode and add it to PATH.
+
+Service down ~
+The next action retries bootstrap. The event stream reconnects with backoff
+and resyncs the session, metadata, messages, pins and pending forms.
+
+Version mismatch ~
+`opencode api get /api/info` reuses a running service even when its version
+differs from the CLI. The plugin warns once and keeps using it. It never
+restarts the shared service.
+
+Sessions ~
+Companion sessions are ordinary OpenCode sessions in the project directory,
+visible in the TUI. The active session per project root is stored in
+`stdpath("state")/companion/state.json`. A deleted session is recreated on
+the next ask.
+
+Windows `curl` ~
+Use `bin.curl = "curl.exe"` (the default on Windows). PowerShell aliases
+`curl` to `Invoke-WebRequest`.
+
+ vim:tw=78:ts=8:ft=help:norl:

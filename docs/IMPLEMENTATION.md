@@ -292,7 +292,7 @@ Settled after the spike: fetch messages on completion and extract the final text
 
 ## Milestones
 
-Status (2026-12-29): M0-M6 implementation, tests, README, setup docs, default keymaps, live reload and the local lazy.nvim spec in the Neovim dotfiles are done. OpenCode assets are linked into `~/.config/opencode` (hard links for agents, directory junction for the skill) so repo edits are live. Daily use, refinement and publishing remain.
+Status (2026-12-29): M0-M6 implementation, tests, README, setup docs, default keymaps, live reload, MIT license, `:help companion` docs and the local lazy.nvim spec in the Neovim dotfiles are done. Published at https://github.com/gamon-m/companion.nvim. OpenCode assets are linked into `~/.config/opencode` (hard links for agents, directory junction for the skill) so repo edits are live. Daily use and refinement remain.
 
 ### M0: OpenCode V2 spike (done)
 
