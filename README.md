@@ -2,6 +2,8 @@
 
 Coding companion for Neovim backed by OpenCode V2. Ask in a one-line float, read answers in a top-right pinboard, let auto mode edit files and run checks, and settle open choices through a choice form.
 
+> **Status:** Untested and very much work in progress. Expect rough edges and breaking changes. Fully vibecoded.
+
 ## Requirements
 
 - Neovim 0.10 or newer (developed on 0.13).
