@@ -94,8 +94,34 @@ function M.get(service, sid, message_id, cb)
   end)
 end
 
--- Final prose of the newest turn: the last assistant message with text
--- content, scanning after the last user message.
+-- Combined text of one turn: every assistant text between the user message
+-- before `end_index` (or the start of the list) and `end_index` inclusive.
+-- A turn that interleaves prose and tool calls is split into several assistant
+-- messages server-side; this joins them back into one answer.
+function M.turn_text(list, end_index)
+  local start_index = 1
+  for i = math.min(end_index, #list), 1, -1 do
+    if list[i].type == "user" then
+      start_index = i + 1
+      break
+    end
+  end
+  local parts = {}
+  for i = start_index, end_index do
+    local msg = list[i]
+    if msg.type == "assistant" then
+      local text = M.text_of(msg)
+      if text ~= "" then
+        parts[#parts + 1] = text
+      end
+    end
+  end
+  return table.concat(parts, "\n")
+end
+
+-- Final prose of the newest turn: the joined text of every assistant message
+-- after the last user message, carrying the messageID of the last text-bearing
+-- one.
 function M.final_answer(messages)
   local list = messages or {}
   local last_user = 0
@@ -105,39 +131,57 @@ function M.final_answer(messages)
       break
     end
   end
-  local found = nil
+  local last = nil
   for i = last_user + 1, #list do
     local msg = list[i]
-    if msg.type == "assistant" then
-      local text = M.text_of(msg)
-      if text ~= "" then
-        found = { messageID = msg.id, answer = text, assistant = msg }
-      end
+    if msg.type == "assistant" and M.text_of(msg) ~= "" then
+      last = i
     end
   end
-  return found
+  if not last then
+    return nil
+  end
+  return {
+    messageID = list[last].id,
+    answer = M.turn_text(list, last),
+    assistant = list[last],
+  }
 end
 
--- Every assistant text answer in the session, newest first, with the question
--- that preceded it.
+-- One history entry per turn: the joined assistant texts between user
+-- messages, newest first, with the question that started the turn.
 function M.history(messages)
   local entries = {}
   local question = ""
+  local turn = nil
+  local function flush()
+    if turn and #turn.texts > 0 then
+      entries[#entries + 1] = {
+        messageID = turn.messageID,
+        question = turn.question,
+        answer = table.concat(turn.texts, "\n"),
+        time = turn.time,
+      }
+    end
+    turn = nil
+  end
   for _, msg in ipairs(messages or {}) do
     if msg.type == "user" then
+      flush()
       question = msg.text or ""
     elseif msg.type == "assistant" then
       local text = M.text_of(msg)
       if text ~= "" then
-        entries[#entries + 1] = {
-          messageID = msg.id,
-          question = question,
-          answer = text,
-          time = (msg.time and (msg.time.completed or msg.time.created)) or 0,
-        }
+        if not turn then
+          turn = { question = question, texts = {}, time = 0 }
+        end
+        turn.messageID = msg.id
+        turn.texts[#turn.texts + 1] = text
+        turn.time = (msg.time and (msg.time.completed or msg.time.created)) or turn.time
       end
     end
   end
+  flush()
   local out = {}
   for i = #entries, 1, -1 do
     out[#out + 1] = entries[i]
@@ -165,23 +209,41 @@ function M.clear_cache(sid)
   end
 end
 
--- Answer text for a message, from cache or REST.
+-- Answer text for a message, from cache or REST. Rebuilds the full turn: the
+-- joined assistant texts from the user message before `message_id` through
+-- `message_id`, so a tool-split turn still comes back whole after a restart.
+-- Falls back to the single message when the id is not in the list.
 function M.answer(service, sid, message_id, cb)
   local cached = M.cached_answer(sid, message_id)
   if cached then
     cb(nil, cached)
     return
   end
-  M.get(service, sid, message_id, function(err, msg)
+  M.list(service, sid, function(err, list)
     if err then
       cb(err)
       return
     end
-    local text = M.text_of(msg)
+    local index = nil
+    for i, msg in ipairs(list) do
+      if msg.id == message_id then
+        index = i
+        break
+      end
+    end
+    local text = index and M.turn_text(list, index) or ""
     if text ~= "" then
       M.cache_answer(sid, message_id, text)
+      cb(nil, text, list[index])
+      return
     end
-    cb(nil, text, msg)
+    M.get(service, sid, message_id, function(gerr, msg)
+      if gerr then
+        cb(gerr)
+        return
+      end
+      cb(nil, M.text_of(msg), msg)
+    end)
   end)
 end
 

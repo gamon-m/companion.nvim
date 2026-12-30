@@ -99,6 +99,7 @@ Set a key to `false` or `""` to disable it. Vim commands: `:CompanionAsk`, `:Com
 
 - `<leader>ia` opens a one-line float near the top. In normal mode it attaches the whole file; in visual mode it attaches the selected line range. Unnamed buffers send no file attachment. Invoked from a float, it takes context from the main editor window.
 - Leading `?` turns the input into question mode: the title shows `(question)` and the prompt goes to `companion-ask` (read-only explanations; markdown and `learning/` notes allowed; shell and subagents denied). Without `?` the prompt goes to `companion` auto mode: edits land on disk, usual tests/builds/lint run without per-tool prompts.
+- A multi-line paste into the one-line ask box is flattened to one line with spaces on submit.
 - `/` lists `/new`, `/sessions`, `/model` and the OpenCode skills for the project. Typing filters by name. Up/Down/Tab move, Enter picks, Esc closes the menu without closing the input. Picking a skill inserts a highlighted token and attaches the skill by ID; the token is removed from the sent prompt text.
 - Enter sends, Esc cancels. A spinner runs bottom right. On success the final answer auto-pins to the pinboard and the board takes focus. A pure action with no final prose pins nothing.
 
@@ -133,7 +134,7 @@ Set a key to `false` or `""` to disable it. Vim commands: `:CompanionAsk`, `:Com
 ### Files and learning
 
 - `PLAN.md` is created and maintained through the shipped `project-plan` skill (overview, checklist, decisions, running log). `learning-plan` stays separate and keeps writing `PROJECT.md`.
-- `PINS.md` holds answers saved from the pinboard and history.
+- `PINS.md` holds answers saved from the pinboard and history. In the buffer, `[` and `]` jump to the previous or next pin entry and `dd` removes the entry under the cursor (with wrap-around at both ends).
 - When a project has a `learning/` directory, the agents append notes to `learning/concepts.md`, `learning/mistakes.md` and `learning/questions.md`. Question mode may write markdown and learning notes; code stays unchanged.
 - No scratchpad, no `NOTES.md`, no plugin undo. Use git to roll back edits.
 

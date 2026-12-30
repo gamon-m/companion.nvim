@@ -124,7 +124,8 @@ Input:
 - `/` opens the slash menu (|companion-commands|). Typing filters by name.
   Up/Down/Tab move, Enter picks, Esc closes the menu without closing the ask
   box.
-- Enter sends, Esc cancels.
+- Enter sends, Esc cancels. A multi-line paste into the one-line box is
+  flattened to one line with spaces on submit.
 
 The spinner runs bottom right. On success the final prose auto-pins to the
 pinboard and the board takes focus. A pure action with no final prose pins
@@ -215,7 +216,9 @@ In the ask box, `/` lists OpenCode skills plus these commands:
 
 - `PLAN.md` is maintained through the `project-plan` skill (overview,
   checklist, decisions, running log).
-- `PINS.md` holds answers saved from the pinboard and history.
+- `PINS.md` holds answers saved from the pinboard and history. In the buffer,
+  `[` and `]` jump to the previous or next pin entry (wrapping at both ends)
+  and `dd` removes the entry under the cursor.
 - When a project has a `learning/` directory, the agents append notes to
   `learning/concepts.md`, `learning/mistakes.md` and
   `learning/questions.md`. Question mode may write markdown and learning

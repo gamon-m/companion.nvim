@@ -52,7 +52,10 @@ function M.open(opts)
     if not api.nvim_buf_is_valid(buf) then
       return ""
     end
-    return api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
+    -- Join every line: a multi-line paste in the one-line window must still
+    -- submit whole, flattened with spaces.
+    local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+    return table.concat(lines, " ")
   end
 
   function h:set_text(text, cursor)

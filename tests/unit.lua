@@ -162,7 +162,7 @@ test("tool_calls extracts names, states and output", function()
   eq(calls[1].error.type, "permission.rejected")
 end)
 
-test("final_answer picks the last assistant text after the last user", function()
+test("final_answer joins every assistant text of the newest turn", function()
   local list = {
     { id = "u1", type = "user", text = "first" },
     assistant("a1", { { type = "text", text = "old answer" } }, 10),
@@ -175,7 +175,21 @@ test("final_answer picks the last assistant text after the last user", function(
   }
   local answer = messages.final_answer(list)
   eq(answer.messageID, "a4")
-  eq(answer.answer, "done")
+  eq(answer.answer, "tool preamble\ndone")
+end)
+
+test("turn_text joins a tool-split turn and stops at the user boundary", function()
+  local list = {
+    { id = "u0", type = "user", text = "earlier" },
+    assistant("a0", { { type = "text", text = "old" } }, 1),
+    { id = "u1", type = "user", text = "why" },
+    assistant("a1", { { type = "text", text = "explanation" } }, 2),
+    assistant("a2", { { type = "tool", name = "edit", state = { status = "completed" } } }, 3),
+    assistant("a3", { { type = "text", text = "anything else failing?" } }, 4),
+  }
+  eq(messages.turn_text(list, 5), "explanation")
+  eq(messages.turn_text(list, 6), "explanation\nanything else failing?")
+  eq(messages.turn_text(list, 2), "old")
 end)
 
 test("final_answer returns nil for a pure action with no prose", function()
@@ -188,23 +202,29 @@ test("final_answer returns nil for a pure action with no prose", function()
   eq(messages.final_answer(list), nil)
 end)
 
-test("history lists every assistant text answer newest first", function()
+test("history lists one combined entry per turn, newest first", function()
   local list = {
     { id = "u1", type = "user", text = "q1" },
     assistant("a1", { { type = "text", text = "answer 1" } }, 10),
     { id = "i1", type = "idle", outcome = "succeeded" },
     { id = "u2", type = "user", text = "q2" },
     assistant("a2", { { type = "tool", name = "read", state = { status = "completed" } } }, 20),
-    assistant("a3", { { type = "text", text = "answer 2" } }, 21),
+    assistant("a3", { { type = "text", text = "answer 2a" } }, 21),
+    assistant("a4", { { type = "text", text = "answer 2b" } }, 22),
+    { id = "u3", type = "user", text = "q3" },
+    assistant("a5", { { type = "text", text = "answer 3" } }, 30),
   }
   local history = messages.history(list)
-  eq(#history, 2)
-  eq(history[1].messageID, "a3")
-  eq(history[1].question, "q2")
-  eq(history[1].answer, "answer 2")
-  eq(history[2].messageID, "a1")
-  eq(history[2].question, "q1")
-  eq(history[2].answer, "answer 1")
+  eq(#history, 3)
+  eq(history[1].messageID, "a5")
+  eq(history[1].question, "q3")
+  eq(history[1].answer, "answer 3")
+  eq(history[2].messageID, "a4")
+  eq(history[2].question, "q2")
+  eq(history[2].answer, "answer 2a\nanswer 2b")
+  eq(history[3].messageID, "a1")
+  eq(history[3].question, "q1")
+  eq(history[3].answer, "answer 1")
 end)
 
 -- ------------------------------------------------------------------ pins

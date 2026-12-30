@@ -303,6 +303,18 @@ function M.setup(opts)
   end, "companion: reload plugin modules")
 
   local lifecycle = api.nvim_create_augroup("companion_lifecycle", { clear = true })
+  api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
+    group = lifecycle,
+    pattern = "PINS.md",
+    callback = function(ev)
+      require("companion.ui.pins_nav").attach(ev.buf)
+    end,
+  })
+  for _, buf in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_get_name(buf):match("PINS%.md$") then
+      require("companion.ui.pins_nav").attach(buf)
+    end
+  end
   api.nvim_create_autocmd("VimLeavePre", {
     group = lifecycle,
     callback = function()

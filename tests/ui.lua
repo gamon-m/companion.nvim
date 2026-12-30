@@ -250,6 +250,12 @@ check("second Esc closes the ask box", wait(function()
   return not ask.is_open()
 end, 2000))
 
+-- multi-line paste in the one-line input flattens on submit
+local ih = require("companion.ui.input").open({})
+vim.api.nvim_buf_set_lines(ih.buf, 0, -1, false, { "first", "second" })
+check("input joins pasted lines", ih:get_text() == "first second", ih:get_text())
+ih:close()
+
 -- ------------------------------------------------------------ /model picker
 
 ask_text("/model")

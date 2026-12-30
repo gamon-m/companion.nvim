@@ -4,7 +4,6 @@
 local api = vim.api
 
 local float = require("companion.ui.float")
-local notify = require("companion.ui.notify")
 local sessions = require("companion.opencode.sessions")
 
 local M = {}
@@ -164,10 +163,8 @@ local function unpin_current()
   if remaining == 0 then
     close_window()
     back_to_editor()
-    notify.info("Unpinned. Pinboard is empty.")
   else
     render()
-    notify.info("Unpinned. Saved copies stay in PINS.md.")
   end
 end
 
