@@ -29,20 +29,6 @@ return {
 }
 ```
 
-For a local checkout (this machine uses `E:/Coding/companion.nvim`):
-
-```lua
-return {
-  {
-    dir = "E:/Coding/companion.nvim",
-    name = "companion.nvim",
-    main = "companion",
-    lazy = false,
-    opts = {},
-  },
-}
-```
-
 `opts` is passed to `require("companion").setup(opts)`. Plain Vim packages work too: put the repo on `runtimepath` and call `require("companion").setup()` from your config.
 
 ### 2. OpenCode agents and skill
