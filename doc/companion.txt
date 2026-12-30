@@ -145,7 +145,7 @@ Keys: >
     j k         scroll
 <
 Navigation with `pinboard_nav = true`:
-- <C-k> or <C-l> from the main editor focuses or reopens the board when pins
+- <C-k> or <C-l> from an editor window focuses or reopens the board when pins
   exist, otherwise runs the original mapping.
 - On the board, <C-h> or <C-j> returns to the editor and keeps the board open.
 - On the board, <C-k> or <C-l> does nothing.
@@ -218,7 +218,7 @@ In the ask box, `/` lists OpenCode skills plus these commands:
   checklist, decisions, running log).
 - `PINS.md` holds answers saved from the pinboard and history. In the buffer,
   `[` and `]` jump to the previous or next pin entry (wrapping at both ends)
-  and `dd` removes the entry under the cursor.
+  and `DD` removes the entry under the cursor.
 - When a project has a `learning/` directory, the agents append notes to
   `learning/concepts.md`, `learning/mistakes.md` and
   `learning/questions.md`. Question mode may write markdown and learning

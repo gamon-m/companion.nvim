@@ -257,8 +257,10 @@ function M.navigate(dir, fallback)
     end
     return
   end
-  local main = float.get_main_win()
-  if cur == main and (dir == "k" or dir == "l") and M.has_pins() then
+  -- The board is a float, so wincmd cannot reach it. From any normal editor
+  -- window, up or right focuses the board when pins exist (reopening it if it
+  -- was closed). Other directions run the saved mapping.
+  if (dir == "k" or dir == "l") and not float.is_float(cur) and M.has_pins() then
     M.show(true)
     return
   end

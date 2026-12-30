@@ -229,7 +229,7 @@ Settled after the spike: fetch messages on completion and extract the final text
 - Auto-focus on a new pin. Closing with `q` or `Esc` keeps pins; reopening shows the remembered pin.
 - `s` appends to `PINS.md` and marks the pin saved. File starts with `# Pinned answers`; entries are `## question`, answer, `---`.
 - `x` removes the pin from the board and metadata; the last pin closes the board. Saved entries stay in `PINS.md`.
-- Focus navigation wraps existing `<C-h/j/k/l>` mappings. From the editor, `<C-k>` or `<C-l>` focuses or reopens the board when pins exist, otherwise runs the original mapping. From the board, `<C-h>` or `<C-j>` returns to the main window and keeps the board open; `<C-k>` or `<C-l>` does nothing. Default on, configurable off.
+- Focus navigation wraps existing `<C-h/j/k/l>` mappings. From any editor window, `<C-k>` or `<C-l>` focuses or reopens the board when pins exist, otherwise runs the original mapping. From the board, `<C-h>` or `<C-j>` returns to the main window and keeps the board open; `<C-k>` or `<C-l>` does nothing. Default on, configurable off.
 
 ### Session metadata
 

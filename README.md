@@ -107,7 +107,7 @@ Set a key to `false` or `""` to disable it. Vim commands: `:CompanionAsk`, `:Com
 
 - Top-right float, about 40 percent wide (capped at 56 columns), up to 24 rows tall.
 - `[` `]` previous/next pin, `s` save the current pin to `PINS.md`, `x` unpin, `q` or `Esc` close (pins stay on the board for next time), `j`/`k` scroll.
-- `<C-l>` or `<C-k>` from the main editor focuses or reopens the board when pins exist. On the board, `<C-h>` or `<C-j>` returns to the editor and keeps the board open. Set `pinboard_nav = false` to restore your normal window mappings.
+- `<C-l>` or `<C-k>` from any editor window focuses or reopens the board when pins exist. On the board, `<C-h>` or `<C-j>` returns to the editor and keeps the board open. Set `pinboard_nav = false` to restore your normal window mappings.
 - Pins are stored in OpenCode session metadata (`metadata.companion`) and bodies reload from messages. Unknown metadata keys are preserved. Pins whose message is gone are skipped.
 - `s` appends to `PINS.md` (`# Pinned answers`, then `## question`, answer, `---`). If `PINS.md` is open with unsaved edits it is not reloaded; a warning appears. `<leader>iP` opens `PINS.md` (creating it with the header if missing).
 
@@ -134,7 +134,7 @@ Set a key to `false` or `""` to disable it. Vim commands: `:CompanionAsk`, `:Com
 ### Files and learning
 
 - `PLAN.md` is created and maintained through the shipped `project-plan` skill (overview, checklist, decisions, running log). `learning-plan` stays separate and keeps writing `PROJECT.md`.
-- `PINS.md` holds answers saved from the pinboard and history. In the buffer, `[` and `]` jump to the previous or next pin entry and `dd` removes the entry under the cursor (with wrap-around at both ends).
+- `PINS.md` holds answers saved from the pinboard and history. In the buffer, `[` and `]` jump to the previous or next pin entry and `DD` removes the entry under the cursor (with wrap-around at both ends).
 - When a project has a `learning/` directory, the agents append notes to `learning/concepts.md`, `learning/mistakes.md` and `learning/questions.md`. Question mode may write markdown and learning notes; code stays unchanged.
 - No scratchpad, no `NOTES.md`, no plugin undo. Use git to roll back edits.
 

@@ -1,5 +1,5 @@
 -- Buffer-local mappings for PINS.md: jump between pin entries with [ and ],
--- remove the entry under the cursor with dd.
+-- remove the entry under the cursor with DD.
 
 local api = vim.api
 local notify = require("companion.ui.notify")
@@ -70,7 +70,7 @@ function M.attach(buf)
   vim.keymap.set("n", "[", function()
     M.jump(-1)
   end, o)
-  vim.keymap.set("n", "dd", M.delete_entry, o)
+  vim.keymap.set("n", "DD", M.delete_entry, o)
 end
 
 return M
